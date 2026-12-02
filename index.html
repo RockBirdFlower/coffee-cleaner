@@ -82,6 +82,14 @@
     // 연결이 돌아왔으면 최소 간격을 따지지 않고 바로 다시 받는다.
     window.addEventListener('online', function () { refreshScreen(0); });
     setInterval(function () { refreshScreen(MENU_RECHECK_WHILE_OPEN_MS); }, 60000);
+    // 폰에서 창을 내렸다 돌아오면 부분 갱신 대신 통째로 새로고침한다.
+    var hiddenAt = 0;
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 60000) reloadForNewDay();
+    });
+    // 브라우저가 저장해 둔 옛 화면을 꺼내 보여 줄 때도 새로 연다.
+    window.addEventListener('pageshow', function (e) { if (e.persisted) reloadForNewDay(); });
 
     // 기기가 잠들었다 깨어날 때 복귀 신호 없이 타이머만 다시 도는 경우가 있다.
     // 짧은 타이머가 한참 밀렸으면 깨어난 것으로 보고 복귀와 똑같이 확인한다.
@@ -89,7 +97,10 @@
     var lastWakeCheckAt = Date.now();
     setInterval(function () {
       var now = Date.now();
-      if (now - lastWakeCheckAt > WAKE_CHECK_MS * 5) refreshOnReturn();
+      var asleepFor = now - lastWakeCheckAt;
+      // 1분 넘게 잠들었다 깨어났으면 복귀 신호가 없었어도 통째로 새로고침한다.
+      if (asleepFor > 60000 && document.visibilityState === 'visible') reloadForNewDay();
+      else if (asleepFor > WAKE_CHECK_MS * 5) refreshOnReturn();
       lastWakeCheckAt = now;
     }, WAKE_CHECK_MS);
 
