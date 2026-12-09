@@ -14,12 +14,23 @@ const STATIC_FILES = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/index.html": ["index.html", "text/html; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
+  "/app.js": ["app.js", "application/javascript; charset=utf-8"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
   "/icon.svg": ["icon.svg", "image/svg+xml"],
   "/icon-180.png": ["icon-180.png", "image/png"],
   "/icon-192.png": ["icon-192.png", "image/png"],
   "/icon-512.png": ["icon-512.png", "image/png"],
 };
+
+const API_DIR = path.join(ROOT, "api") + path.sep;
+
+function clearApiModuleCache() {
+  Object.keys(require.cache).forEach((modulePath) => {
+    if (modulePath.startsWith(API_DIR)) {
+      delete require.cache[modulePath];
+    }
+  });
+}
 
 function withVercelHelpers(res) {
   res.status = (code) => {
@@ -61,11 +72,18 @@ http
     const { pathname } = new URL(req.url, "http://localhost");
 
     if (API_ROUTES.includes(pathname)) {
-      // 서버를 재시작하지 않아도 api 파일 수정이 반영되도록 매번 다시 불러온다.
+      // 서버를 재시작하지 않아도 api 하위 공통 모듈(_*.js 포함) 수정이 반영되도록 매번 비운다.
       const handlerPath = path.join(ROOT, pathname + ".js");
-      delete require.cache[require.resolve(handlerPath)];
-      if (req.method === "POST") req.body = await readJsonBody(req);
-      await require(handlerPath)(req, withVercelHelpers(res));
+      try {
+        clearApiModuleCache();
+        if (req.method === "POST") req.body = await readJsonBody(req);
+        await require(handlerPath)(req, withVercelHelpers(res));
+      } catch (error) {
+        console.error(`[dev-server] ${pathname} error:`, error);
+        if (!res.writableEnded) {
+          withVercelHelpers(res).status(500).json({ ok: false, message: "Internal Server Error" });
+        }
+      }
       return;
     }
 

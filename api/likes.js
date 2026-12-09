@@ -2,9 +2,7 @@
 // Abacus는 관리 키 없이는 숫자를 내릴 수 없어 좋아요 취소는 지원하지 않는다.
 // 한 사람 한 번은 브라우저가 지키고, 서버는 숫자를 올리고 읽기만 한다.
 const { getSeoulDateKey, callAbacus } = require("./_abacus");
-
-// api/lunch.js의 식당 id와 같아야 한다.
-const RESTAURANT_IDS = ["dtech", "cookingtree"];
+const { RESTAURANT_IDS } = require("./_restaurants");
 
 module.exports = async function handler(req, res) {
   if (req.method !== "GET" && req.method !== "POST") {
