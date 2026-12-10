@@ -361,15 +361,25 @@
     }
   }
 
+  function isYesterdayDateKey(prevDateKey, todayKey) {
+    return Date.parse(todayKey + 'T00:00:00Z') - Date.parse(prevDateKey + 'T00:00:00Z') === 86400000;
+  }
+
+  function formatMonthDay(dateKey) {
+    var parts = dateKey.split('-');
+    return parts.length === 3 ? Number(parts[1]) + '월 ' + Number(parts[2]) + '일' : '';
+  }
+
   function formatStaleFreshness(prevDateKey, todayKey) {
-    var prevMs = Date.parse(prevDateKey + 'T00:00:00Z');
-    var todayMs = Date.parse(todayKey + 'T00:00:00Z');
-    if (todayMs - prevMs === 86400000) return '어제와 같은 사진';
-    var parts = prevDateKey.split('-');
-    if (parts.length === 3) {
-      return Number(parts[1]) + '월 ' + Number(parts[2]) + '일부터 같은 사진';
-    }
-    return '이전과 같은 사진';
+    if (isYesterdayDateKey(prevDateKey, todayKey)) return '어제와 같은 사진';
+    var md = formatMonthDay(prevDateKey);
+    return md ? md + '부터 같은 사진' : '이전과 같은 사진';
+  }
+
+  function formatChangedSince(prevSeenDate, todayKey) {
+    if (isYesterdayDateKey(prevSeenDate, todayKey)) return '새 사진 (어제 이후 바뀜)';
+    var md = formatMonthDay(prevSeenDate);
+    return md ? '새 사진 (' + md + ' 이후 바뀜)' : '새 사진';
   }
 
   function resolveLunchFreshness(items) {
@@ -383,32 +393,58 @@
     items.forEach(function (item) {
       if (item.error || !item.id || !item.imageUrl) return;
       var prev = map[item.id];
-      if (!prev || typeof prev.imageUrl !== 'string' || typeof prev.firstSeenDate !== 'string' || prev.firstSeenDate > today) {
+      var prevLastSeen = prev && typeof prev.lastSeenDate === 'string'
+        ? prev.lastSeenDate
+        : (prev && typeof prev.firstSeenDate === 'string' ? prev.firstSeenDate : '');
+
+      if (
+        !prev ||
+        typeof prev.imageUrl !== 'string' ||
+        typeof prev.firstSeenDate !== 'string' ||
+        prev.firstSeenDate > today ||
+        prevLastSeen > today
+      ) {
         // 최초 확인이거나 기기 시계가 뒤로 갔으면 기준만 저장하고 오탐 없이 숨긴다.
         map[item.id] = {
           imageUrl: item.imageUrl,
           firstSeenDate: today,
+          lastSeenDate: today,
           firstSeenTime: nowTime,
-          changedFromPrev: false
+          changeKind: 'none'
         };
         updated = true;
         return;
       }
+
       if (prev.imageUrl !== item.imageUrl) {
+        // 오늘 이미 옛 사진을 본 상태에서만 "오늘 변경"으로 확정한다.
+        var confirmedToday = prevLastSeen === today;
         map[item.id] = {
           imageUrl: item.imageUrl,
           firstSeenDate: today,
+          lastSeenDate: today,
           firstSeenTime: nowTime,
-          changedFromPrev: true
+          changeKind: confirmedToday ? 'today' : 'since',
+          prevSeenDate: prevLastSeen
         };
         updated = true;
-        badges[item.id] = { tone: 'is-fresh', text: '오늘 변경 (' + nowTime + ')' };
+        badges[item.id] = confirmedToday
+          ? { tone: 'is-fresh', text: '오늘 변경 (' + nowTime + ')' }
+          : { tone: '', text: formatChangedSince(prevLastSeen, today) };
         return;
       }
+
+      if (prev.lastSeenDate !== today) {
+        prev.lastSeenDate = today;
+        updated = true;
+      }
+
       if (prev.firstSeenDate < today) {
         badges[item.id] = { tone: 'is-stale', text: formatStaleFreshness(prev.firstSeenDate, today) };
-      } else if (prev.changedFromPrev && prev.firstSeenTime) {
+      } else if (prev.changeKind === 'today' && prev.firstSeenTime) {
         badges[item.id] = { tone: 'is-fresh', text: '오늘 변경 (' + prev.firstSeenTime + ')' };
+      } else if (prev.changeKind === 'since' && prev.prevSeenDate) {
+        badges[item.id] = { tone: '', text: formatChangedSince(prev.prevSeenDate, today) };
       }
     });
 
@@ -436,8 +472,9 @@
         : '';
       var likeSlot = item.error ? '' : '<span class="like-slot" data-like-id="' + escapeHtml(item.id) + '"></span>';
       var freshness = !item.error && freshnessMap[item.id];
+      var freshnessClass = freshness ? 'lunch-freshness' + (freshness.tone ? ' ' + freshness.tone : '') : '';
       var freshnessLine = freshness
-        ? '<div class="lunch-freshness ' + freshness.tone + '">' + escapeHtml(freshness.text) + '</div>'
+        ? '<div class="' + freshnessClass + '">' + escapeHtml(freshness.text) + '</div>'
         : '';
 
       return '<div class="lunch-modal-item' + (item.error ? ' is-error' : '') + '">' +
