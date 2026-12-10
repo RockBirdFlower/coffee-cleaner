@@ -1,14 +1,12 @@
 // 가입 없이 쓰는 숫자 세기 서비스 Abacus 호출 모음. 좋아요와 방문자 수가 함께 쓴다.
 // 파일 이름이 _로 시작해서 Vercel이 API 주소로 만들지 않는다.
 
+const { getSeoulDateKey } = require("./_seoul");
+
 const ABACUS_URL = "https://abacus.jasoncameron.dev";
 // 로컬 미리보기와 미리보기 배포에서 올린 숫자가 운영 숫자에 섞이지 않게 이름을 나눈다.
 const NAMESPACE = process.env.VERCEL_ENV === "production" ? "coffee-cleaner-rw3x" : "coffee-cleaner-rw3x-dev";
 const TIMEOUT_MS = 5000;
-
-function getSeoulDateKey() {
-  return new Date(Date.now() + 9 * 60 * 60000).toISOString().slice(0, 10);
-}
 
 // action: "hit"은 1 올린 뒤의 값, "get"은 현재 값을 돌려준다.
 // 숫자 이름에 날짜를 넣어 매일 0부터 시작한다. 지난 숫자는 Abacus가 알아서 지운다.

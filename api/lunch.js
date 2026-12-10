@@ -1,25 +1,16 @@
-const LUNCH_SOURCES = [
-  {
-    id: "dtech",
-    name: "\uB514\uD14C\uD06C \uAD6C\uB0B4\uC2DD\uB2F9",
-    channelUrl: "https://pf.kakao.com/_nkwxeG",
-    fetchUrl: "https://pf.kakao.com/_nkwxeG",
-  },
-  {
-    id: "cookingtree",
-    name: "\uCFE0\uD0B9\uD2B8\uB9AC \uAD6C\uB0B4\uC2DD\uB2F9",
-    channelUrl: "https://pf.kakao.com/_eAqyxj",
-    fetchUrl: "https://pf.kakao.com/_eAqyxj",
-  },
-];
+const { LUNCH_SOURCES } = require("./_restaurants");
+const { getSeoulHour } = require("./_seoul");
 
 const KAKAO_TIMEOUT_MS = 5000;
 
-function normalizeKakaoImageUrl(url) {
+function sanitizeHttpsUrl(url) {
   if (!url) return "";
-  return url
-    .replace(/^http:\/\//i, "https://")
-    .replace(/\/img_m\.jpg(\?.*)?$/i, "/img_xl.jpg");
+  const decoded = url.replace(/&amp;/g, "&").replace(/^http:\/\//i, "https://").trim();
+  return /^https:\/\//i.test(decoded) ? decoded : "";
+}
+
+function upgradeKakaoImageUrl(url) {
+  return url.replace(/\/img_m\.jpg(\?.*)?$/i, "/img_xl.jpg");
 }
 
 function extractMetaContent(html, propertyName) {
@@ -53,9 +44,11 @@ async function fetchLunchItem(source) {
     }
 
     const html = await response.text();
-    const imageUrl = normalizeKakaoImageUrl(
+    const rawImageUrl = sanitizeHttpsUrl(
       extractMetaContent(html, "og:image") || extractMetaContent(html, "twitter:image")
     );
+    const imageUrl = upgradeKakaoImageUrl(rawImageUrl);
+    const fallbackImageUrl = rawImageUrl && rawImageUrl !== imageUrl ? rawImageUrl : "";
 
     if (!imageUrl) {
       return {
@@ -63,7 +56,7 @@ async function fetchLunchItem(source) {
         name: source.name,
         channelUrl: source.channelUrl,
         error: true,
-        message: "\uD504\uB85C\uD544 \uC774\uBBF8\uC9C0\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.",
+        message: "프로필 이미지를 찾지 못했습니다.",
       };
     }
 
@@ -71,9 +64,10 @@ async function fetchLunchItem(source) {
       id: source.id,
       name: source.name,
       title: extractMetaContent(html, "og:title") || source.name,
-      description: extractMetaContent(html, "og:description") || "\uCC44\uB110 \uD504\uB85C\uD544 \uC774\uBBF8\uC9C0",
+      description: extractMetaContent(html, "og:description") || "채널 프로필 이미지",
       imageUrl,
-      dateText: "\uCC44\uB110 \uD504\uB85C\uD544 \uC774\uBBF8\uC9C0",
+      fallbackImageUrl,
+      dateText: "채널 프로필 이미지",
       linkUrl: source.channelUrl,
       fetchedAt: new Date().toISOString(),
     };
@@ -83,7 +77,7 @@ async function fetchLunchItem(source) {
       name: source.name,
       channelUrl: source.channelUrl,
       error: true,
-      message: "\uBA54\uB274 \uC774\uBBF8\uC9C0\uB97C \uAC00\uC838\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.",
+      message: "메뉴 이미지를 가져오지 못했습니다.",
       fetchedAt: new Date().toISOString(),
     };
   }
@@ -99,10 +93,12 @@ module.exports = async function handler(req, res) {
     const items = await Promise.all(LUNCH_SOURCES.map(fetchLunchItem));
 
     // 실패 결과가 저장되면 다시 시도해도 캐시가 끝날 때까지 오류만 보인다.
-    // stale-while-revalidate는 쓰지 않는다. 저장 기간이 끝난 뒤 처음 여는 사람이 옛 식단표를 받게 된다.
+    // 메뉴가 주로 올라오는 오전 10시~오후 1시 사이에는 캐시를 짧게(3분) 유지한다.
+    const hour = getSeoulHour();
+    const cacheSeconds = hour >= 10 && hour < 13 ? 180 : 900;
     res.setHeader(
       "Cache-Control",
-      items.some((item) => item.error) ? "no-store" : "public, max-age=0, s-maxage=900"
+      items.some((item) => item.error) ? "no-store" : `public, max-age=0, s-maxage=${cacheSeconds}`
     );
     res.status(200).json({
       ok: true,

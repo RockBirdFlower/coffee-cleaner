@@ -1,5 +1,6 @@
 // 오늘이 공휴일인지 알려 준다. 공휴일에는 식당이 쉬어 이전 메뉴가 남아 있을 수 있다.
 // 가입 없이 쓰는 Nager.Date에서 받는다. 대체공휴일과 선거일도 들어 있다.
+const { getSeoulDateKey, secondsUntilSeoulMidnight } = require("./_seoul");
 const TIMEOUT_MS = 5000;
 
 module.exports = async function handler(req, res) {
@@ -8,7 +9,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const date = new Date(Date.now() + 9 * 60 * 60000).toISOString().slice(0, 10);
+  const date = getSeoulDateKey();
 
   try {
     const response = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${date.slice(0, 4)}/KR`, {
@@ -18,8 +19,9 @@ module.exports = async function handler(req, res) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const today = (await response.json()).find((holiday) => holiday.date === date);
 
-    // 자정을 넘겨 남은 응답은 화면이 date를 보고 버린다.
-    res.setHeader("Cache-Control", "public, max-age=0, s-maxage=3600");
+    // KST 자정을 넘겨 전날 응답이 캐시되지 않도록 남은 자정 시간 안으로 제한한다.
+    const maxAge = Math.max(60, Math.min(3600, secondsUntilSeoulMidnight()));
+    res.setHeader("Cache-Control", `public, max-age=0, s-maxage=${maxAge}`);
     res.status(200).json({ ok: true, date, holiday: today ? today.localName : null });
   } catch (error) {
     res.setHeader("Cache-Control", "no-store");
