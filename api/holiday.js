@@ -20,7 +20,8 @@ module.exports = async function handler(req, res) {
     const today = (await response.json()).find((holiday) => holiday.date === date);
 
     // KST 자정을 넘겨 전날 응답이 캐시되지 않도록 남은 자정 시간 안으로 제한한다.
-    const maxAge = Math.max(60, Math.min(3600, secondsUntilSeoulMidnight()));
+    // secondsUntilSeoulMidnight()는 항상 1 이상이라 하한을 따로 두지 않는다(하한이 있으면 자정을 넘긴다).
+    const maxAge = Math.min(3600, secondsUntilSeoulMidnight());
     res.setHeader("Cache-Control", `public, max-age=0, s-maxage=${maxAge}`);
     res.status(200).json({ ok: true, date, holiday: today ? today.localName : null });
   } catch (error) {

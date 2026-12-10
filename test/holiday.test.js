@@ -26,7 +26,7 @@ test("오늘이 공휴일이면 localName을 반환하고 자정 전 1시간 이
   });
 });
 
-test("자정까지 1시간 미만이면 남은 시간으로 s-maxage를 제한하고 최소 60초를 보장한다", async () => {
+test("자정까지 1시간 미만이면 남은 시간으로 s-maxage를 제한해 자정을 넘기지 않는다", async () => {
   // KST 2026-08-14 23:40:00 -> 자정까지 1200초
   await withMockedNow("2026-08-14T14:40:00Z", async () => {
     await withMockedFetch(async () => createJsonResponse([]), async () => {
@@ -39,14 +39,25 @@ test("자정까지 1시간 미만이면 남은 시간으로 s-maxage를 제한�
     });
   });
 
-  // KST 2026-08-14 23:59:50 -> 자정까지 10초 -> 최소 60초
+  // KST 2026-08-14 23:59:50 -> 자정까지 10초
   await withMockedNow("2026-08-14T14:59:50Z", async () => {
     await withMockedFetch(async () => createJsonResponse([]), async () => {
       const res = createMockRes();
       await handler({ method: "GET" }, res);
 
       assert.equal(res.statusCode, 200);
-      assert.equal(res.getHeader("cache-control"), "public, max-age=0, s-maxage=60");
+      assert.equal(res.getHeader("cache-control"), "public, max-age=0, s-maxage=10");
+    });
+  });
+
+  // KST 2026-08-14 23:59:59.500 -> 자정까지 1초 미만이어도 s-maxage는 1초 (0이나 자정 넘김 없음)
+  await withMockedNow("2026-08-14T14:59:59.500Z", async () => {
+    await withMockedFetch(async () => createJsonResponse([]), async () => {
+      const res = createMockRes();
+      await handler({ method: "GET" }, res);
+
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.getHeader("cache-control"), "public, max-age=0, s-maxage=1");
     });
   });
 });
