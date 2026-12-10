@@ -146,8 +146,10 @@
 
   // 재시도를 다 쓴 사진은 사진마다 data-gave-up으로 표시한다. 하나의 값으로 공유하면
   // 다른 사진 하나가 열리기만 해도 아직 깨진 사진이 있는데 안내가 내려간다.
+  // 크게 보기 화면을 닫아도 그 안의 사진은 DOM에 남으므로, 열려 있을 때만 센다.
   function hasGivenUpImage() {
-    return !!document.querySelector('.lunch-modal-image[data-gave-up]');
+    if (document.querySelector('#lunchBoard .lunch-modal-image[data-gave-up]')) return true;
+    return isLunchModalOpen() && !!document.querySelector('#lunchModalContent .lunch-modal-image[data-gave-up]');
   }
 
   function updateStaleNotice() {
@@ -715,6 +717,8 @@
       pendingLunchItems = null;
       applyRefreshedLunchItems(refreshedItems);
     }
+    // 크게 보기 화면의 사진 때문에 떠 있던 안내를 닫을 때 다시 판단한다.
+    updateStaleNotice();
   }
 
   function closeLunchModal() {
