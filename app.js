@@ -755,8 +755,8 @@
   var lastLottoText = '';
 
   function syncQuickActionButtons() {
-    var lottoOpen = document.getElementById('lottoResult').style.display !== 'none';
-    var coffeeOpen = document.getElementById('coffeeGame').style.display !== 'none';
+    var lottoOpen = !document.getElementById('lottoResult').hidden;
+    var coffeeOpen = !document.getElementById('coffeeGame').hidden;
     var lottoBtn = document.getElementById('lottoToggleBtn');
     var coffeeBtn = document.getElementById('coffeeToggleBtn');
     lottoBtn.classList.toggle('is-active', lottoOpen);
@@ -766,13 +766,13 @@
   }
 
   function closeSidePanels() {
-    document.getElementById('lottoResult').style.display = 'none';
-    document.getElementById('coffeeGame').style.display = 'none';
+    document.getElementById('lottoResult').hidden = true;
+    document.getElementById('coffeeGame').hidden = true;
     syncQuickActionButtons();
   }
 
   function toggleLotto() {
-    if (document.getElementById('lottoResult').style.display !== 'none') {
+    if (!document.getElementById('lottoResult').hidden) {
       closeSidePanels();
       return;
     }
@@ -805,8 +805,8 @@
     document.getElementById('lottoBonus').textContent = bonus;
     var copyBtn = document.getElementById('lottoCopyBtn');
     if (copyBtn) copyBtn.textContent = '번호 복사';
-    document.getElementById('coffeeGame').style.display = 'none';
-    document.getElementById('lottoResult').style.display = 'block';
+    document.getElementById('coffeeGame').hidden = true;
+    document.getElementById('lottoResult').hidden = false;
     syncQuickActionButtons();
     document.getElementById('lottoResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
@@ -845,7 +845,7 @@
   }
 
   function toggleCoffee() {
-    if (document.getElementById('coffeeGame').style.display !== 'none') {
+    if (!document.getElementById('coffeeGame').hidden) {
       closeSidePanels();
       return;
     }
@@ -867,8 +867,8 @@
     }
     document.getElementById('coffeeCards').innerHTML = cards;
     document.getElementById('coffeeStatus').textContent = '한 명씩 카드를 고르세요';
-    document.getElementById('lottoResult').style.display = 'none';
-    document.getElementById('coffeeGame').style.display = 'block';
+    document.getElementById('lottoResult').hidden = true;
+    document.getElementById('coffeeGame').hidden = false;
     syncQuickActionButtons();
     document.getElementById('coffeeGame').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
