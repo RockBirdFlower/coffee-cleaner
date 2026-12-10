@@ -874,6 +874,8 @@
   }
 
   function changeCoffeeCount(delta) {
+    // 버튼이 잠겨 있어도, 다른 경로로 불려 진행 중인 판이 초기화되지 않게 한 번 더 막는다.
+    if (coffeeStarted && !coffeeDone) return;
     var next = Math.min(COFFEE_MAX, Math.max(COFFEE_MIN, coffeeCount + delta));
     if (next === coffeeCount) return;
     coffeeCount = next;
