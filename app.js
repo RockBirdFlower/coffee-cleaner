@@ -143,10 +143,15 @@
   var FAILS_BEFORE_NOTICE = 2;
   var FAILS_BEFORE_ASKING = 5; // 0·5·15·35·75초의 다섯 번째 실패
   var refreshFailCount = 0;
-  var imageGaveUp = false;
+
+  // 재시도를 다 쓴 사진은 사진마다 data-gave-up으로 표시한다. 하나의 값으로 공유하면
+  // 다른 사진 하나가 열리기만 해도 아직 깨진 사진이 있는데 안내가 내려간다.
+  function hasGivenUpImage() {
+    return !!document.querySelector('.lunch-modal-image[data-gave-up]');
+  }
 
   function updateStaleNotice() {
-    var asking = refreshFailCount >= FAILS_BEFORE_ASKING || imageGaveUp;
+    var asking = refreshFailCount >= FAILS_BEFORE_ASKING || hasGivenUpImage();
     // 오류 카드가 보이는 중이면 카드가 이미 알려 주므로 첫 단계 안내는 겹쳐 띄우지 않는다.
     var noticing = refreshFailCount >= FAILS_BEFORE_NOTICE && !hasLunchError(lunchItems);
     var text = '최신 메뉴를 확인하지 못했습니다. 다시 시도하는 중입니다.';
@@ -356,6 +361,8 @@
              content + '</div>';
     }).join('');
     renderLikes();
+    // 깨졌던 사진이 새 식단표로 바뀌었으면 그 사진의 안내도 함께 거둔다.
+    updateStaleNotice();
   }
 
   // 3-0. 사진 내려받기 실패: 고해상도(img_xl)가 실패하면 원본(img_m)으로 먼저 폴백하고, 그 뒤 지수 백오프로 재시도한다.
@@ -382,7 +389,7 @@
 
     var tries = Number(img.getAttribute('data-retry') || 0);
     if (tries >= IMAGE_RETRY_MAX) {
-      imageGaveUp = true;
+      img.setAttribute('data-gave-up', '1');
       updateStaleNotice();
       return;
     }
@@ -393,8 +400,9 @@
   }, true);
 
   document.addEventListener('load', function (event) {
-    if (!imageGaveUp || !event.target.matches || !event.target.matches('.lunch-modal-image')) return;
-    imageGaveUp = false;
+    var img = event.target;
+    if (!img.matches || !img.matches('.lunch-modal-image') || !img.hasAttribute('data-gave-up')) return;
+    img.removeAttribute('data-gave-up');
     updateStaleNotice();
   }, true);
 
@@ -546,6 +554,7 @@
              renderLunchImage(item) +
              '</div>';
     }).join('');
+    updateStaleNotice();
     if (viewable.length > 1) {
       tabs.innerHTML = viewable.map(function (item, itemIndex) {
         var active = itemIndex === index;
