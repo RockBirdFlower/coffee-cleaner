@@ -337,6 +337,121 @@
 
   var EXTERNAL_LINK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M10 14L19 5M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>';
 
+  // 3-0-0. 메뉴 이미지 신선도: 카카오 채널이 변경 시각을 주지 않으므로 브라우저에 API의 imageUrl을 기록해
+  // 이전 날짜와 같은 사진인지, 오늘 새로 바뀐 사진인지 표시한다. 저장소를 못 쓰면 표시 없이 조용히 넘긴다.
+  var FRESHNESS_STORAGE_KEY = 'lunch-image-freshness';
+
+  function loadFreshnessMap() {
+    try {
+      var raw = localStorage.getItem(FRESHNESS_STORAGE_KEY);
+      if (!raw) return {};
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveFreshnessMap(map) {
+    try {
+      localStorage.setItem(FRESHNESS_STORAGE_KEY, JSON.stringify(map));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function isYesterdayDateKey(prevDateKey, todayKey) {
+    return Date.parse(todayKey + 'T00:00:00Z') - Date.parse(prevDateKey + 'T00:00:00Z') === 86400000;
+  }
+
+  function formatMonthDay(dateKey) {
+    var parts = dateKey.split('-');
+    return parts.length === 3 ? Number(parts[1]) + '월 ' + Number(parts[2]) + '일' : '';
+  }
+
+  function formatStaleFreshness(prevDateKey, todayKey) {
+    if (isYesterdayDateKey(prevDateKey, todayKey)) return '어제와 같은 사진';
+    var md = formatMonthDay(prevDateKey);
+    return md ? md + '부터 같은 사진' : '이전과 같은 사진';
+  }
+
+  function formatChangedSince(prevSeenDate, todayKey) {
+    if (isYesterdayDateKey(prevSeenDate, todayKey)) return '새 사진 (어제 이후 바뀜)';
+    var md = formatMonthDay(prevSeenDate);
+    return md ? '새 사진 (' + md + ' 이후 바뀜)' : '새 사진';
+  }
+
+  function resolveLunchFreshness(items) {
+    var map = loadFreshnessMap();
+    if (!map) return {};
+    var today = getSeoulDateKey(new Date());
+    var nowTime = formatSeoulDate('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    var updated = false;
+    var badges = {};
+
+    items.forEach(function (item) {
+      if (item.error || !item.id || !item.imageUrl) return;
+      var prev = map[item.id];
+      var prevLastSeen = prev && typeof prev.lastSeenDate === 'string'
+        ? prev.lastSeenDate
+        : (prev && typeof prev.firstSeenDate === 'string' ? prev.firstSeenDate : '');
+
+      if (
+        !prev ||
+        typeof prev.imageUrl !== 'string' ||
+        typeof prev.firstSeenDate !== 'string' ||
+        prev.firstSeenDate > today ||
+        prevLastSeen > today
+      ) {
+        // 최초 확인이거나 기기 시계가 뒤로 갔으면 기준만 저장하고 오탐 없이 숨긴다.
+        map[item.id] = {
+          imageUrl: item.imageUrl,
+          firstSeenDate: today,
+          lastSeenDate: today,
+          firstSeenTime: nowTime,
+          changeKind: 'none'
+        };
+        updated = true;
+        return;
+      }
+
+      if (prev.imageUrl !== item.imageUrl) {
+        // 오늘 이미 옛 사진을 본 상태에서만 "오늘 변경"으로 확정한다.
+        var confirmedToday = prevLastSeen === today;
+        map[item.id] = {
+          imageUrl: item.imageUrl,
+          firstSeenDate: today,
+          lastSeenDate: today,
+          firstSeenTime: nowTime,
+          changeKind: confirmedToday ? 'today' : 'since',
+          prevSeenDate: prevLastSeen
+        };
+        updated = true;
+        badges[item.id] = confirmedToday
+          ? { tone: 'is-fresh', text: '오늘 변경 (' + nowTime + ')' }
+          : { tone: '', text: formatChangedSince(prevLastSeen, today) };
+        return;
+      }
+
+      if (prev.lastSeenDate !== today) {
+        prev.lastSeenDate = today;
+        updated = true;
+      }
+
+      if (prev.firstSeenDate < today) {
+        badges[item.id] = { tone: 'is-stale', text: formatStaleFreshness(prev.firstSeenDate, today) };
+      } else if (prev.changeKind === 'today' && prev.firstSeenTime) {
+        badges[item.id] = { tone: 'is-fresh', text: '오늘 변경 (' + prev.firstSeenTime + ')' };
+      } else if (prev.changeKind === 'since' && prev.prevSeenDate) {
+        badges[item.id] = { tone: '', text: formatChangedSince(prev.prevSeenDate, today) };
+      }
+    });
+
+    if (updated && !saveFreshnessMap(map)) return {};
+    return badges;
+  }
+
   function renderLunchBoard(items) {
     lunchItems = items;
     var lunchBoard = document.getElementById('lunchBoard');
@@ -344,6 +459,7 @@
       lunchBoard.innerHTML = '<div class="lunch-modal-item" style="text-align:center;padding:20px;"><div class="lunch-sub">표시할 메뉴가 없습니다.</div></div>';
       return;
     }
+    var freshnessMap = resolveLunchFreshness(lunchItems);
     var viewableIndex = 0;
     lunchBoard.innerHTML = lunchItems.map(function (item) {
       // 좋아요 버튼이 카드 안에 있으므로 크게 보기는 카드 전체가 아니라 이미지에만 건다.
@@ -355,10 +471,15 @@
         ? '<a class="lunch-head-link" href="' + escapeHtml(channelHref) + '" target="_blank" rel="noopener" aria-label="' + escapeHtml(item.name) + ' 카카오 채널 열기" title="카카오 채널 열기">' + EXTERNAL_LINK_ICON + '</a>'
         : '';
       var likeSlot = item.error ? '' : '<span class="like-slot" data-like-id="' + escapeHtml(item.id) + '"></span>';
+      var freshness = !item.error && freshnessMap[item.id];
+      var freshnessClass = freshness ? 'lunch-freshness' + (freshness.tone ? ' ' + freshness.tone : '') : '';
+      var freshnessLine = freshness
+        ? '<div class="' + freshnessClass + '">' + escapeHtml(freshness.text) + '</div>'
+        : '';
 
       return '<div class="lunch-modal-item' + (item.error ? ' is-error' : '') + '">' +
              '<div class="lunch-head"><div class="lunch-name">' + escapeHtml(item.name) + channelBtn + '</div>' + likeSlot + '</div>' +
-             content + '</div>';
+             content + freshnessLine + '</div>';
     }).join('');
     renderLikes();
     // 깨졌던 사진이 새 식단표로 바뀌었으면 그 사진의 안내도 함께 거둔다.
