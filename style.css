@@ -508,6 +508,9 @@ h1 {
   text-align: center;
 }
 
+.lotto-result[hidden],
+.coffee-game[hidden] { display: none; }
+
 .panel-close {
   position: absolute;
   top: 10px;
