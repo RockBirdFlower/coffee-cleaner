@@ -700,11 +700,18 @@
   var coffeeCount = 4;
   var coffeeLoser = -1;
   var coffeeDone = false;
+  var coffeeStarted = false; // 한 장이라도 뒤집었으면 판이 끝날 때까지 인원을 바꾸지 못하게 한다.
+  var lastCoffeeText = '';
 
   function updateCoffeeStepper() {
+    var locked = coffeeStarted && !coffeeDone;
+    var hint = locked ? '진행 중에는 인원을 바꿀 수 없어요. 다시 섞기로 새 판을 시작하세요.' : '';
     document.getElementById('coffeeCount').textContent = coffeeCount + '명';
-    document.getElementById('coffeeDec').disabled = coffeeCount <= COFFEE_MIN;
-    document.getElementById('coffeeInc').disabled = coffeeCount >= COFFEE_MAX;
+    ['coffeeDec', 'coffeeInc'].forEach(function (id) {
+      var btn = document.getElementById(id);
+      btn.disabled = locked || (id === 'coffeeDec' ? coffeeCount <= COFFEE_MIN : coffeeCount >= COFFEE_MAX);
+      btn.title = hint;
+    });
   }
 
   function toggleCoffee() {
@@ -718,6 +725,11 @@
   function startCoffee() {
     coffeeLoser = Math.floor(Math.random() * coffeeCount);
     coffeeDone = false;
+    coffeeStarted = false;
+    lastCoffeeText = '';
+    var copyBtn = document.getElementById('coffeeCopyBtn');
+    copyBtn.hidden = true;
+    copyBtn.textContent = '결과 복사';
     updateCoffeeStepper();
     var cards = '';
     for (var i = 0; i < coffeeCount; i++) {
@@ -741,9 +753,13 @@
   function flipCoffeeCard(index) {
     if (coffeeDone) return;
     var cards = document.querySelectorAll('.coffee-card');
+    if (!coffeeStarted) {
+      coffeeStarted = true;
+      updateCoffeeStepper();
+    }
     if (index !== coffeeLoser) {
       cards[index].textContent = '통과';
-      cards[index].classList.add('is-safe');
+      cards[index].classList.add('is-safe', 'is-flipped');
       cards[index].disabled = true;
       // 한 장만 남으면 그 카드가 당첨이므로 바로 공개한다.
       if (document.querySelectorAll('.coffee-card:not(:disabled)').length > 1) return;
@@ -751,8 +767,24 @@
     coffeeDone = true;
     cards.forEach(function (card) { card.disabled = true; });
     cards[coffeeLoser].textContent = '☕';
-    cards[coffeeLoser].classList.add('is-loser');
+    cards[coffeeLoser].classList.add('is-loser', 'is-flipped');
+    cards[coffeeLoser].setAttribute('aria-label', '카드 ' + (coffeeLoser + 1) + ' 당첨');
     document.getElementById('coffeeStatus').textContent = '당첨! 오늘 커피 삽니다';
+    lastCoffeeText = '커피 내기 ' + coffeeCount + '명 · ' + (coffeeLoser + 1) + '번 카드 당첨 ☕';
+    document.getElementById('coffeeCopyBtn').hidden = false;
+    updateCoffeeStepper();
+  }
+
+  async function copyCoffeeResult() {
+    if (!lastCoffeeText) return;
+    var btn = document.getElementById('coffeeCopyBtn');
+    try {
+      await navigator.clipboard.writeText(lastCoffeeText);
+      btn.textContent = '복사됨!';
+    } catch (error) {
+      btn.textContent = '복사 실패';
+    }
+    setTimeout(function () { btn.textContent = '결과 복사'; }, 1500);
   }
 
   // 6. 날씨: 부가 정보라서 실패하면 줄을 숨긴 채 둔다.
@@ -903,6 +935,7 @@
   document.getElementById('coffeeDec').addEventListener('click', function () { changeCoffeeCount(-1); });
   document.getElementById('coffeeInc').addEventListener('click', function () { changeCoffeeCount(1); });
   document.getElementById('coffeeShuffleBtn').addEventListener('click', startCoffee);
+  document.getElementById('coffeeCopyBtn').addEventListener('click', copyCoffeeResult);
   document.getElementById('manualRefreshBtn').addEventListener('click', manualRefresh);
 
   document.querySelectorAll('[data-close-panel]').forEach(function (btn) {

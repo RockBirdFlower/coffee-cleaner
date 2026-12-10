@@ -655,6 +655,18 @@ h1 {
   .coffee-card:not(:disabled):hover { border-color: var(--accent); }
 }
 
+/* 고른 카드는 옆으로 뒤집히며 결과가 드러난다. */
+.coffee-card.is-flipped { animation: coffee-flip 0.35s ease-out; }
+
+@keyframes coffee-flip {
+  from { transform: perspective(400px) rotateY(90deg); }
+  to { transform: perspective(400px) rotateY(0deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coffee-card.is-flipped { animation: none; }
+}
+
 .coffee-status {
   margin-top: 14px;
   font-size: 13px;
