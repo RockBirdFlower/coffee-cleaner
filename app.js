@@ -710,6 +710,9 @@
     lunchModalHistoryPushed = false;
     modal.classList.remove('active');
     document.body.classList.remove('modal-open');
+    // 닫힌 모달의 사진이 DOM에 남으면 재시도 타이머와 retryBrokenLunchImages()가 계속 다시 받는다.
+    // 열 때 showLunchModal()이 통째로 새로 그리므로 비워도 잃는 것이 없다. updateStaleNotice()보다 앞에서 비운다.
+    document.getElementById('lunchModalContent').innerHTML = '';
     // 키보드 사용자가 모달을 연 카드로 돌아오게 한다.
     if (wasOpen && lunchModalOpener && lunchModalOpener.focus) lunchModalOpener.focus();
     if (pendingLunchItems) {
@@ -851,6 +854,13 @@
   function toggleCoffee() {
     if (!document.getElementById('coffeeGame').hidden) {
       closeSidePanels();
+      return;
+    }
+    // ✕나 로또로 패널만 숨긴 진행 중인 판은 이어서 보여 준다. 새 판은 '다시 섞기'로만 만든다.
+    if (coffeeStarted && !coffeeDone) {
+      document.getElementById('lottoResult').hidden = true;
+      document.getElementById('coffeeGame').hidden = false;
+      syncQuickActionButtons();
       return;
     }
     startCoffee();
