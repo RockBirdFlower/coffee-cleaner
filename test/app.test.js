@@ -167,3 +167,59 @@ test("기기 시계가 뒤로 가면 배지 없이 기준을 다시 잡는다", 
     ["2026-12-14", "10:00", "B"],
   ]), ["", "", "오늘 변경 (10:00)"]);
 });
+
+// 2026-06-16에 연 화면이 /api/holiday 응답을 차례로 받을 때, 다시 시도 타이머를 바로 실행하며 결과를 모은다.
+// 응답은 [날짜, 공휴일 이름]이고, Error는 요청 실패, 숫자는 그 상태 코드의 실패다.
+async function holidayRun(responses) {
+  const notice = { hidden: true, textContent: "" };
+  const delays = [];
+  let retry = null;
+  let requests = 0;
+  const context = {
+    pageLoadDateKey: "2026-06-16",
+    RETRY_DELAY_MS: 5000,
+    HOLIDAY_RETRY_MAX_MS: 900000,
+    Math: { min: Math.min, random: () => 0.5 },
+    document: { getElementById: () => notice },
+    weekdayChip: { classList: { add() {} } },
+    setTimeout: (fn, delay) => { retry = fn; delays.push(delay); },
+    fetchWithTimeout: async () => {
+      const next = responses[requests++];
+      if (next instanceof Error) throw next;
+      if (typeof next === "number") return { ok: false, status: next };
+      return { ok: true, json: async () => ({ ok: true, date: next[0], holiday: next[1] }) };
+    },
+  };
+  vm.runInNewContext(extractFunction("loadHoliday"), context);
+
+  await context.loadHoliday();
+  while (retry && requests < responses.length) {
+    const run = retry;
+    retry = null;
+    run();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { requests, delays, pending: retry !== null, text: notice.hidden ? null : notice.textContent };
+}
+
+test("공휴일 확인이 실패하거나 어제 답이 오면 간격을 늘려 다시 묻고, 오늘 답을 받으면 안내를 띄운다", async () => {
+  const run = await holidayRun([new Error("timeout"), 502, ["2026-06-15", null], ["2026-06-16", "임시공휴일"]]);
+
+  assert.equal(run.requests, 4);
+  assert.deepEqual(run.delays, [5000, 10000, 20000]);
+  assert.equal(run.pending, false);
+  assert.match(run.text, /임시공휴일/);
+});
+
+test("다시 묻는 간격은 15분을 넘지 않는다", async () => {
+  const run = await holidayRun(Array(11).fill(502));
+
+  assert.deepEqual(run.delays.slice(-3), [900000, 900000, 900000]);
+});
+
+test("오늘이 공휴일이 아니거나 서버가 더 뒤 날짜면 다시 묻지 않는다", async () => {
+  for (const response of [["2026-06-16", null], ["2026-06-17", "임시공휴일"]]) {
+    const run = await holidayRun([response]);
+    assert.deepEqual(run, { requests: 1, delays: [], pending: false, text: null });
+  }
+});

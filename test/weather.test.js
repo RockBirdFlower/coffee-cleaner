@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const handler = require("../api/weather");
-const { createMockRes, createJsonResponse, withMockedFetch } = require("./_helpers");
+const { createMockRes, createJsonResponse, withMockedFetch, withMockedNow } = require("./_helpers");
 
 function makeWeatherPayload(currentHour) {
   const pad = (h) => String(h).padStart(2, "0");
@@ -111,4 +111,34 @@ test("날씨 API 실패 시 502와 no-store를 반환한다", async () => {
     assert.equal(res.getHeader("cache-control"), "no-store");
     assert.equal(res.body.ok, false);
   });
+});
+
+async function weatherCacheControl(isoString, respondAt) {
+  return withMockedNow(isoString, () =>
+    withMockedFetch(async (url) => {
+      // withMockedNow가 끝날 때 Date.now를 되돌린다.
+      if (respondAt) Date.now = () => Date.parse(respondAt);
+      if (url.includes("air-quality")) return createJsonResponse({});
+      return createJsonResponse(makeWeatherPayload(10));
+    }, async () => {
+      const res = createMockRes();
+      await handler({ method: "GET" }, res);
+      assert.equal(res.statusCode, 200);
+      return res.getHeader("cache-control");
+    })
+  );
+}
+
+test("캐시와 재검증 중 재사용 시간은 KST 자정을 넘기지 않는다", async () => {
+  const cached = (maxAge, staleAge) => `public, max-age=0, s-maxage=${maxAge}, stale-while-revalidate=${staleAge}`;
+  // KST 2026-06-15 10:00
+  assert.equal(await weatherCacheControl("2026-06-15T01:00:00Z"), cached(600, 300));
+  // 자정까지 700초, 10초, 1초 미만
+  assert.equal(await weatherCacheControl("2026-06-15T14:48:20Z"), cached(600, 100));
+  assert.equal(await weatherCacheControl("2026-06-15T14:59:50Z"), cached(10, 0));
+  assert.equal(await weatherCacheControl("2026-06-15T14:59:59.500Z"), "no-store");
+});
+
+test("응답을 기다리는 사이 KST 자정을 넘기면 날씨를 캐시하지 않는다", async () => {
+  assert.equal(await weatherCacheControl("2026-06-15T14:59:58Z", "2026-06-15T15:00:01Z"), "no-store");
 });
