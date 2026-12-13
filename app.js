@@ -1034,6 +1034,7 @@
   var VISIT_STORAGE_KEY = 'lunch-visit';
   var VISIT_ICON = '<svg class="meta-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.6 3-5.8 7-5.8s7 2.2 7 5.8"/></svg>';
   var visitCount = 0;
+  var visitDate = '';
   var lastVisitsFetchAt = 0;
   var visitsFetching = false;
 
@@ -1061,10 +1062,17 @@
       // 비교할 때와 같은 기기 날짜로 남겨야 기기 시계가 틀려도 다시 세지 않는다.
       if (counting) localStorage.setItem(VISIT_STORAGE_KEY, pageLoadDateKey);
 
+      // 자정 전에 저장된 어제 응답이 늦게 올 수 있다. 지난 날짜는 버리고, 새 날짜면 다시 잡는다.
+      if (payload.date < visitDate) return;
+      if (payload.date !== visitDate) visitCount = 0;
+      visitDate = payload.date;
       // 같은 날에는 줄지 않으므로 잠깐 저장된 예전 응답이 와도 큰 값을 남긴다.
       visitCount = Math.max(visitCount, payload.count);
-      if (!visitCount) return;
       var label = document.getElementById('visitCount');
+      if (!visitCount) {
+        label.hidden = true;
+        return;
+      }
       label.innerHTML = VISIT_ICON + '<span>오늘 <b>' + visitCount + '</b>명 방문</span>';
       label.hidden = false;
     } catch (error) {
