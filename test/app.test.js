@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
 
 function extractFunction(name) {
-  const match = source.match(new RegExp(`^  function ${name}\\([\\s\\S]*?^  }$`, "m"));
+  const match = source.match(new RegExp(`^  (?:async )?function ${name}\\([\\s\\S]*?^  }$`, "m"));
   assert.ok(match, `app.js에서 ${name}()을 찾지 못함`);
   return match[0];
 }
@@ -61,6 +61,51 @@ test("진행 중인 커피 내기를 다시 열면 새로 섞지 않고 이어�
 test("시작 전이거나 끝난 커피 내기를 다시 열면 새 판을 만든다", () => {
   assert.equal(reopenCoffee(false, false).newGames, 1);
   assert.equal(reopenCoffee(true, true).newGames, 1);
+});
+
+// 방문자 수 응답을 [날짜, 숫자] 순서대로 받았을 때 매번 화면에 보이는 숫자(숨겼으면 null)를 모은다.
+async function visitTexts(responses) {
+  const label = { hidden: true, innerHTML: "" };
+  let next;
+  const context = {
+    document: { getElementById: () => label },
+    visitsFetching: false,
+    lastVisitsFetchAt: 0,
+    visitCount: 0,
+    visitDate: "",
+    VISIT_ICON: "",
+    shouldCountVisit: () => false,
+    fetchWithTimeout: async () => ({
+      ok: true,
+      json: async () => ({ ok: true, date: next[0], count: next[1] }),
+    }),
+  };
+  vm.runInNewContext(extractFunction("loadVisits"), context);
+
+  const seen = [];
+  for (next of responses) {
+    await context.loadVisits();
+    seen.push(label.hidden ? null : Number(label.innerHTML.match(/<b>(\d+)<\/b>/)[1]));
+  }
+  return seen;
+}
+
+test("방문자 수는 같은 날에는 줄지 않고, 새 날짜 응답이 오면 다시 잡는다", async () => {
+  assert.deepEqual(
+    await visitTexts([["2026-06-15", 40], ["2026-06-15", 39], ["2026-06-16", 3]]),
+    [40, 40, 3]
+  );
+});
+
+test("새 날짜의 방문자 수를 받은 뒤 온 어제 응답은 버린다", async () => {
+  assert.deepEqual(await visitTexts([["2026-06-16", 3], ["2026-06-15", 40]]), [3, 3]);
+});
+
+test("새 날짜의 방문자 수가 0이면 어제 숫자를 숨기고, 1 이상이 오면 다시 보여 준다", async () => {
+  assert.deepEqual(
+    await visitTexts([["2026-06-15", 40], ["2026-06-16", 0], ["2026-06-16", 1]]),
+    [40, null, 1]
+  );
 });
 
 // 한 기기에서 [날짜, 시각, 사진] 순서대로 화면을 열었을 때 매번 뜨는 배지 문구를 모은다.

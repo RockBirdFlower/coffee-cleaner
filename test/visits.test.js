@@ -51,3 +51,33 @@ test("Abacus 실패 시 502와 no-store를 반환한다", async () => {
     assert.equal(res.body.ok, false);
   });
 });
+
+test("자정까지 60초 미만이면 남은 시간으로 GET 캐시를 제한하고, 1초 미만이면 캐시하지 않는다", async () => {
+  // KST 23:59:30 -> 30초, KST 23:59:59.500 -> 0초
+  for (const [now, expected] of [
+    ["2026-06-15T14:59:30Z", "public, max-age=0, s-maxage=30"],
+    ["2026-06-15T14:59:59.500Z", "no-store"],
+  ]) {
+    await withMockedNow(now, async () => {
+      await withMockedFetch(async () => createJsonResponse({ value: 40 }), async () => {
+        const res = createMockRes();
+        await handler({ method: "GET" }, res);
+        assert.equal(res.getHeader("cache-control"), expected);
+      });
+    });
+  }
+});
+
+test("응답을 기다리는 사이 KST 자정을 넘기면 캐시하지 않는다", async () => {
+  await withMockedNow("2026-06-15T14:59:58Z", async () => {
+    await withMockedFetch(async () => {
+      Date.now = () => Date.parse("2026-06-15T15:00:01Z");
+      return createJsonResponse({ value: 40 });
+    }, async () => {
+      const res = createMockRes();
+      await handler({ method: "GET" }, res);
+      assert.equal(res.body.date, "2026-06-15");
+      assert.equal(res.getHeader("cache-control"), "no-store");
+    });
+  });
+});
