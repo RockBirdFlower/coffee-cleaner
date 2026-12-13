@@ -80,3 +80,23 @@ test("POST 대상 식당 hit이 실패하면 502를 반환한다", async () => {
     assert.equal(res.body.ok, false);
   });
 });
+
+// 요청 시각 start에 받은 GET을 end 시각에 응답할 때의 Cache-Control
+async function cacheControlAt(start, end = start) {
+  return withMockedNow(start, () =>
+    withMockedFetch(async () => {
+      Date.now = () => Date.parse(end);
+      return createJsonResponse({ value: 40 });
+    }, async () => {
+      const res = createMockRes();
+      await handler({ method: "GET" }, res);
+      return res.getHeader("cache-control");
+    })
+  );
+}
+
+test("GET 캐시는 서울 자정을 넘기지 않는다", async () => {
+  assert.equal(await cacheControlAt("2026-06-15T14:59:50Z"), "public, max-age=0, s-maxage=10");
+  assert.equal(await cacheControlAt("2026-06-15T14:59:59.500Z"), "no-store");
+  assert.equal(await cacheControlAt("2026-06-15T14:59:58Z", "2026-06-15T15:00:01Z"), "no-store");
+});
