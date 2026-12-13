@@ -1,3 +1,5 @@
+const { getSeoulDateKey, secondsUntilSeoulMidnight } = require("./_seoul");
+
 // 과천 지식정보타운 일대. 날씨는 동 단위 정밀도면 충분하다.
 const LOCATION = { name: "과천", latitude: 37.41, longitude: 126.98 };
 const TIMEOUT_MS = 5000;
@@ -113,6 +115,8 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  const date = getSeoulDateKey();
+
   // 미세먼지를 못 받아도 날씨는 보여 준다.
   const [weather, air] = await Promise.allSettled([fetchJson(WEATHER_URL), fetchJson(AIR_URL)]);
 
@@ -124,7 +128,16 @@ module.exports = async function handler(req, res) {
       result.dust = dustGrade(air.value.current.pm10, air.value.current.pm2_5);
     }
 
-    res.setHeader("Cache-Control", "public, max-age=0, s-maxage=600, stale-while-revalidate=300");
+    // 어제의 예보가 자정 뒤에 나가지 않게 저장 시간과 재검증 중 재사용 시간의 합을 남은 자정 시간 안으로 제한한다.
+    // 응답을 기다리는 사이 날짜가 바뀌었거나 남은 시간이 1초 미만이면 캐시하지 않는다.
+    const untilMidnight = secondsUntilSeoulMidnight();
+    const maxAge = Math.min(600, untilMidnight);
+    const staleAge = Math.min(300, untilMidnight - maxAge);
+    const cacheable = getSeoulDateKey() === date && maxAge > 0;
+    res.setHeader(
+      "Cache-Control",
+      cacheable ? `public, max-age=0, s-maxage=${maxAge}, stale-while-revalidate=${staleAge}` : "no-store"
+    );
     res.status(200).json({ ok: true, ...result });
   } catch (error) {
     res.setHeader("Cache-Control", "no-store");

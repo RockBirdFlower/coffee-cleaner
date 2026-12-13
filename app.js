@@ -189,19 +189,29 @@
   if (seoulWeekday === 'Sun') weekdayChip.classList.add('is-red');
   document.getElementById('dayOffNotice').hidden = seoulWeekday !== 'Sat' && seoulWeekday !== 'Sun';
 
-  // 공휴일에도 같은 안내를 띄운다. 날짜가 바뀌면 화면을 새로 열므로 한 번만 확인한다.
-  async function loadHoliday() {
+  // 공휴일에도 같은 안내를 띄운다. 날짜가 바뀌면 화면을 새로 열므로 오늘 답은 한 번만 받으면 된다.
+  // 요청이 실패했거나 서버가 아직 어제면(기기 시계가 빠른 경우) 답을 받을 때까지 간격을 늘려 다시 묻는다.
+  // 자정에는 열린 화면이 함께 새로고침하므로 간격을 무작위로 흩는다.
+  var HOLIDAY_RETRY_MAX_MS = 15 * 60000;
+
+  async function loadHoliday(retryDelayMs) {
+    var delay = retryDelayMs || RETRY_DELAY_MS;
     try {
       var response = await fetchWithTimeout('/api/holiday');
-      if (!response.ok) return;
+      if (!response.ok) throw new Error('HTTP ' + response.status);
       var payload = await response.json();
-      if (!payload.ok || !payload.holiday || payload.date !== pageLoadDateKey) return;
+      if (!payload.ok || payload.date < pageLoadDateKey) throw new Error('오늘 답이 아님');
+      // 서버가 더 뒤 날짜면 다시 물어도 이 화면의 날짜 답은 오지 않는다.
+      if (!payload.holiday || payload.date !== pageLoadDateKey) return;
       var notice = document.getElementById('dayOffNotice');
       notice.textContent = '오늘은 공휴일(' + payload.holiday + ')이라 이전 메뉴가 표시될 수 있습니다.';
       notice.hidden = false;
       weekdayChip.classList.add('is-red');
     } catch (error) {
-      // 부가 안내라서 실패하면 띄우지 않는다.
+      // 부가 안내라서 실패는 알리지 않고 조용히 다시 시도한다.
+      setTimeout(function () {
+        loadHoliday(Math.min(delay * 2, HOLIDAY_RETRY_MAX_MS));
+      }, delay * (0.5 + Math.random()));
     }
   }
 
