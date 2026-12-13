@@ -224,20 +224,21 @@ test("오늘이 공휴일이 아니거나 서버가 더 뒤 날짜면 다시 묻
   }
 });
 
-// app.js 전체를 가짜 화면과 가짜 시계에서 돌린다. 메뉴 요청만 net.ok에 따라 성공하고 나머지는 늘 실패한다.
+// app.js 전체를 가짜 화면과 가짜 시계에서 돌린다. 메뉴와 연결 확인 요청만 net.ok에 따라 성공하고 나머지는 늘 실패한다.
 async function openPage({ ok = true, onLine = true } = {}) {
   let now = Date.parse("2026-06-16T01:00:00Z");
   let seq = 0;
   const timers = new Map();
   const elements = {};
   const listeners = {};
-  const net = { ok, lunchRequests: 0 };
+  const net = { ok, lunchRequests: 0, checkRequests: 0, reloads: 0 };
   const element = () => ({
+    listeners: {},
     hidden: true,
     textContent: "",
     innerHTML: "",
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    addEventListener() {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
     setAttribute() {},
   });
   const listen = (type, fn) => (listeners[type] = listeners[type] || []).push(fn);
@@ -264,7 +265,7 @@ async function openPage({ ok = true, onLine = true } = {}) {
   vm.runInNewContext(source, {
     document,
     navigator,
-    window: { addEventListener: listen, location: { pathname: "/", search: "", replace() {} } },
+    window: { addEventListener: listen, location: { pathname: "/", search: "", replace: () => { net.reloads += 1; } } },
     localStorage: { getItem: () => null, setItem() {} },
     Date: FakeDate,
     Intl,
@@ -273,6 +274,10 @@ async function openPage({ ok = true, onLine = true } = {}) {
     setInterval: (fn, delay) => addTimer(fn, delay, delay),
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url) => {
+      if (url.startsWith("/manifest.webmanifest")) {
+        net.checkRequests += 1;
+        return net.ok && navigator.onLine ? { ok: true } : { ok: false, status: 502 };
+      }
       if (url !== "/api/lunch") throw new Error("offline");
       net.lunchRequests += 1;
       if (!net.ok || !navigator.onLine) return { ok: false, status: 502 };
@@ -281,8 +286,8 @@ async function openPage({ ok = true, onLine = true } = {}) {
   });
 
   const settle = () => new Promise((resolve) => setImmediate(resolve));
-  const emit = async (type) => {
-    for (const fn of listeners[type] || []) fn({});
+  const emit = async (type, event = {}) => {
+    for (const fn of listeners[type] || []) fn(event);
     await settle();
   };
   const wait = async (seconds) => {
@@ -304,6 +309,14 @@ async function openPage({ ok = true, onLine = true } = {}) {
     net,
     wait,
     emit,
+    // 타이머는 돌리지 않고 시계만 옮긴다.
+    jump(seconds) {
+      now += seconds * 1000;
+    },
+    async click(id, target) {
+      elements[id].listeners.click({ target });
+      await settle();
+    },
     async setOnline(value) {
       navigator.onLine = value;
       await emit(value ? "online" : "offline");
@@ -312,6 +325,7 @@ async function openPage({ ok = true, onLine = true } = {}) {
       document.visibilityState = value ? "visible" : "hidden";
       await emit("visibilitychange");
     },
+    notice: () => (elements.staleNotice.hidden ? null : elements.staleNotice.textContent),
     asking: () => !elements.staleNotice.hidden && elements.staleNotice.textContent.startsWith("인터넷 연결"),
   };
 }
@@ -380,4 +394,50 @@ test("실패한 뒤 오래 숨겨 둔 화면에 돌아와 또 실패해도 곧�
   assert.equal(page.asking(), false);
   await page.wait(61);
   assert.equal(page.asking(), true);
+});
+
+// 새로고침 버튼과 오류 카드의 '다시 시도' 버튼
+const manualRetries = {
+  새로고침: (page) => page.click("manualRefreshBtn"),
+  "다시 시도": (page) => page.click("lunchBoard", { closest: (selector) => selector.includes("retry-lunch") }),
+};
+
+test("날짜가 바뀐 뒤 버튼으로 다시 받으면 메뉴만 바꾸지 않고 화면을 새로 연다", async () => {
+  for (const [name, press] of Object.entries(manualRetries)) {
+    const page = await openPage();
+    page.jump(86400);
+    await press(page);
+
+    assert.equal(page.net.reloads, 1, name);
+    assert.equal(page.net.lunchRequests, 1, name);
+  }
+});
+
+test("날짜가 같으면 버튼은 화면을 새로 열지 않고 메뉴를 다시 받는다", async () => {
+  for (const [name, press] of Object.entries(manualRetries)) {
+    const page = await openPage();
+    page.jump(60);
+    await press(page);
+
+    assert.equal(page.net.reloads, 0, name);
+    assert.equal(page.net.lunchRequests, 2, name);
+  }
+});
+
+test("연결이 끊긴 채 날짜가 바뀐 화면에 돌아오면 실패로 세지 않고, 연결되면 새로 연다", async () => {
+  const page = await openPage();
+  await page.setVisible(false);
+  await page.setOnline(false);
+  page.jump(86400);
+  await page.setVisible(true);
+  await page.emit("pageshow", { persisted: true });
+  await page.wait(4);
+
+  assert.equal(page.net.checkRequests, 0);
+  assert.equal(page.notice(), null);
+  await page.wait(61);
+  assert.equal(page.asking(), true);
+
+  await page.setOnline(true);
+  assert.equal(page.net.reloads, 1);
 });

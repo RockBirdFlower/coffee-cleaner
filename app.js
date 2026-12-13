@@ -145,6 +145,11 @@
 
   async function reloadForNewDay() {
     if (reloadingForNewDay) return;
+    // 끊긴 동안은 확인 요청을 보내지 않고 실패로도 세지 않는다. 연결이 돌아오면 refreshScreen()이 다시 부른다.
+    if (!navigator.onLine) {
+      startTroubleClock();
+      return;
+    }
     reloadingForNewDay = true;
     try {
       await checkConnection();
@@ -300,6 +305,11 @@
     btn.disabled = true;
     btn.textContent = '확인 중…';
     try {
+      // 날짜가 바뀌었으면 어제 화면에 오늘 메뉴가 섞이지 않게 통째로 새로 연다.
+      if (getSeoulDateKey(new Date()) !== pageLoadDateKey) {
+        await reloadForNewDay();
+        return;
+      }
       await Promise.all([
         refreshLunchMenus(0),
         loadWeather(0),
@@ -1163,7 +1173,8 @@
   document.getElementById('lunchBoard').addEventListener('click', function (event) {
     var retryBtn = event.target.closest('[data-action="retry-lunch"]');
     if (retryBtn) {
-      loadLunchMenus();
+      if (getSeoulDateKey(new Date()) !== pageLoadDateKey) reloadForNewDay();
+      else loadLunchMenus();
       return;
     }
     var likeBtn = event.target.closest('.like-btn[data-like-target]');
