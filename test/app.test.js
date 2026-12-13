@@ -223,3 +223,161 @@ test("오늘이 공휴일이 아니거나 서버가 더 뒤 날짜면 다시 묻
     assert.deepEqual(run, { requests: 1, delays: [], pending: false, text: null });
   }
 });
+
+// app.js 전체를 가짜 화면과 가짜 시계에서 돌린다. 메뉴 요청만 net.ok에 따라 성공하고 나머지는 늘 실패한다.
+async function openPage({ ok = true, onLine = true } = {}) {
+  let now = Date.parse("2026-06-16T01:00:00Z");
+  let seq = 0;
+  const timers = new Map();
+  const elements = {};
+  const listeners = {};
+  const net = { ok, lunchRequests: 0 };
+  const element = () => ({
+    hidden: true,
+    textContent: "",
+    innerHTML: "",
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    addEventListener() {},
+    setAttribute() {},
+  });
+  const listen = (type, fn) => (listeners[type] = listeners[type] || []).push(fn);
+  const addTimer = (fn, delay, every) => {
+    timers.set(++seq, { fn, at: now + delay, every });
+    return seq;
+  };
+  class FakeDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [now]));
+    }
+    static now() {
+      return now;
+    }
+  }
+  const document = {
+    visibilityState: "visible",
+    addEventListener: listen,
+    getElementById: (id) => (elements[id] = elements[id] || element()),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const navigator = { onLine };
+  vm.runInNewContext(source, {
+    document,
+    navigator,
+    window: { addEventListener: listen, location: { pathname: "/", search: "", replace() {} } },
+    localStorage: { getItem: () => null, setItem() {} },
+    Date: FakeDate,
+    Intl,
+    AbortController,
+    setTimeout: (fn, delay) => addTimer(fn, delay || 0),
+    setInterval: (fn, delay) => addTimer(fn, delay, delay),
+    clearTimeout: (id) => timers.delete(id),
+    fetch: async (url) => {
+      if (url !== "/api/lunch") throw new Error("offline");
+      net.lunchRequests += 1;
+      if (!net.ok || !navigator.onLine) return { ok: false, status: 502 };
+      return { ok: true, json: async () => ({ items: [{ id: "a", name: "A", imageUrl: "a.jpg" }] }) };
+    },
+  });
+
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const emit = async (type) => {
+    for (const fn of listeners[type] || []) fn({});
+    await settle();
+  };
+  const wait = async (seconds) => {
+    const end = now + seconds * 1000;
+    for (;;) {
+      const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      const [id, timer] = due;
+      now = timer.at;
+      if (timer.every) timer.at += timer.every;
+      else timers.delete(id);
+      timer.fn();
+      await settle();
+    }
+    now = end;
+  };
+  await settle();
+  return {
+    net,
+    wait,
+    emit,
+    async setOnline(value) {
+      navigator.onLine = value;
+      await emit(value ? "online" : "offline");
+    },
+    async setVisible(value) {
+      document.visibilityState = value ? "visible" : "hidden";
+      await emit("visibilitychange");
+    },
+    asking: () => !elements.staleNotice.hidden && elements.staleNotice.textContent.startsWith("인터넷 연결"),
+  };
+}
+
+test("실패 중에 화면을 여러 번 오가도 1분이 되기 전에는 연결 확인을 부탁하지 않는다", async () => {
+  const page = await openPage({ ok: false });
+  for (let i = 0; i < 10; i += 1) {
+    await page.wait(1);
+    await page.emit("focus");
+  }
+  assert.equal(page.asking(), false);
+  assert.ok(page.net.lunchRequests <= 3, `메뉴 요청 ${page.net.lunchRequests}번`);
+
+  await page.wait(49);
+  assert.equal(page.asking(), false);
+  await page.wait(2);
+  assert.equal(page.asking(), true);
+});
+
+test("실패 뒤 자동 재시도는 최소 간격을 기다리지 않고, 성공하면 안내를 내린다", async () => {
+  const page = await openPage({ ok: false });
+  await page.wait(36);
+  assert.equal(page.net.lunchRequests, 4); // 0·5·15·35초
+
+  await page.wait(30);
+  assert.equal(page.asking(), true);
+  page.net.ok = true;
+  await page.wait(10);
+  assert.equal(page.asking(), false);
+});
+
+test("연결이 끊긴 채 1분이 지나면 연결 확인을 부탁한다", async () => {
+  for (const startOnline of [true, false]) {
+    const page = await openPage({ onLine: startOnline });
+    if (startOnline) await page.setOnline(false);
+    await page.wait(59);
+    assert.equal(page.asking(), false);
+    await page.wait(2);
+    assert.equal(page.asking(), true);
+  }
+});
+
+test("잠깐 끊겼다 돌아오면 남은 시간 때문에 안내가 뜨지 않고, 다시 끊기면 새로 1분을 잰다", async () => {
+  const page = await openPage();
+  await page.setOnline(false);
+  await page.wait(10);
+  await page.setVisible(false);
+  await page.setOnline(true);
+  await page.wait(100);
+  await page.setVisible(true);
+  assert.equal(page.asking(), false);
+
+  await page.setOnline(false);
+  await page.wait(59);
+  assert.equal(page.asking(), false);
+  await page.wait(2);
+  assert.equal(page.asking(), true);
+});
+
+test("실패한 뒤 오래 숨겨 둔 화면에 돌아와 또 실패해도 곧바로 연결 확인을 부탁하지 않는다", async () => {
+  const page = await openPage({ ok: false });
+  await page.wait(16); // 0·5·15초 실패
+  await page.setVisible(false);
+  await page.wait(600);
+  await page.setVisible(true);
+  assert.equal(page.asking(), false);
+  await page.wait(61);
+  assert.equal(page.asking(), true);
+});

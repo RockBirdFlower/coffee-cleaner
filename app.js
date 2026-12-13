@@ -21,6 +21,7 @@
       reloadForNewDay();
       return;
     }
+    if (wasHiddenFor > 60000) restartTroubleClock();
     // 1분 넘게 다른 화면에 있다 돌아왔으면 같은 날이라도 최신 메뉴·날씨·투표를 바로 확인한다.
     refreshScreen(wasHiddenFor > 60000 ? 0 : MENU_RECHECK_ON_RETURN_MS);
   });
@@ -31,7 +32,17 @@
     else refreshOnReturn();
   });
   // 연결이 돌아왔으면 최소 간격을 따지지 않고 바로 다시 받는다.
-  window.addEventListener('online', function () { refreshScreen(0); });
+  window.addEventListener('online', function () {
+    // 실패한 요청 없이 끊기기만 했다면, 탭이 숨어 있어 다시 받지 못해도 여기서 문제는 끝난다.
+    if (!refreshFailCount) {
+      clearTroubleClock();
+      updateStaleNotice();
+    }
+    refreshScreen(0);
+  });
+  window.addEventListener('offline', function () {
+    if (document.visibilityState === 'visible') startTroubleClock();
+  });
   setInterval(function () { refreshScreen(MENU_RECHECK_WHILE_OPEN_MS); }, 60000);
 
   // 기기가 잠들었다 깨어날 때 복귀 신호 없이 타이머만 다시 도는 경우가 있다.
@@ -45,7 +56,10 @@
     if (document.visibilityState !== 'visible') return;
     if (asleepFor > WAKE_CHECK_MS * 5) {
       if (getSeoulDateKey(new Date()) !== pageLoadDateKey) reloadForNewDay();
-      else refreshScreen(asleepFor > 60000 ? 0 : MENU_RECHECK_ON_RETURN_MS);
+      else {
+        if (asleepFor > 60000) restartTroubleClock();
+        refreshScreen(asleepFor > 60000 ? 0 : MENU_RECHECK_ON_RETURN_MS);
+      }
     }
   }, WAKE_CHECK_MS);
 
@@ -70,6 +84,8 @@
     if (retryTimer) return;
     retryTimer = setTimeout(function () {
       retryTimer = null;
+      // 자동 재시도만 메뉴의 최소 간격을 건너뛴다. 화면 복귀·포커스는 실패 중에도 간격을 지킨다.
+      if (refreshFailCount) lastLunchFetchAt = 0;
       refreshScreen(MENU_RECHECK_ON_RETURN_MS);
     }, retryDelay);
     retryDelay = Math.min(retryDelay * 2, RETRY_DELAY_MAX_MS);
@@ -102,7 +118,11 @@
 
   function refreshScreen(minInterval) {
     // 연결이 끊긴 채 새로고침하면 브라우저 오류 화면으로 바뀌므로 연결이 돌아올 때까지 미룬다.
-    if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+    if (document.visibilityState !== 'visible') return;
+    if (!navigator.onLine) {
+      startTroubleClock();
+      return;
+    }
     if (getSeoulDateKey(new Date()) !== pageLoadDateKey) {
       reloadForNewDay();
       return;
@@ -138,11 +158,34 @@
   // 갱신 실패를 알리는 단계
   // 0: 한 번의 실패는 곧 풀리는 경우가 많아 조용히 다시 시도한다.
   // 1: 연달아 실패하면 보이는 식단표가 최신이 아닐 수 있다고 알린다.
-  // 2: 1분 넘게 이어지거나 사진을 끝내 못 받으면 인터넷 연결을 확인해 달라고 알린다.
+  // 2: 실패나 연결 끊김이 1분 넘게 이어지거나 사진을 끝내 못 받으면 인터넷 연결을 확인해 달라고 알린다.
   // 새로고침은 부탁하지 않는다. 자동 재시도가 같은 일을 계속하고 있어, 연결만 돌아오면 저절로 풀린다.
   var FAILS_BEFORE_NOTICE = 2;
-  var FAILS_BEFORE_ASKING = 5; // 0·5·15·35·75초의 다섯 번째 실패
+  // 화면을 오가거나 새로고침을 누르면 실패 횟수는 빨리 쌓이므로, 1분은 시간으로 잰다.
+  var ASK_AFTER_MS = 60000;
   var refreshFailCount = 0;
+  var troubleTimer = null; // 첫 실패나 연결 끊김을 알아챈 때부터 잰다.
+  var troubleIsLong = false;
+
+  function startTroubleClock() {
+    if (troubleTimer) return;
+    troubleTimer = setTimeout(function () {
+      troubleIsLong = true;
+      updateStaleNotice();
+    }, ASK_AFTER_MS);
+  }
+
+  function clearTroubleClock() {
+    clearTimeout(troubleTimer);
+    troubleTimer = null;
+    troubleIsLong = false;
+  }
+
+  // 오래 숨었거나 잠든 동안은 1분에 넣지 않는다. 돌아와 바로 하는 확인의 결과부터 다시 잰다.
+  function restartTroubleClock() {
+    clearTroubleClock();
+    updateStaleNotice();
+  }
 
   // 재시도를 다 쓴 사진은 사진마다 data-gave-up으로 표시한다. 하나의 값으로 공유하면
   // 다른 사진 하나가 열리기만 해도 아직 깨진 사진이 있는데 안내가 내려간다.
@@ -153,7 +196,9 @@
   }
 
   function updateStaleNotice() {
-    var asking = refreshFailCount >= FAILS_BEFORE_ASKING || hasGivenUpImage();
+    // 온라인에서는 한 번의 실패만으로는 이어졌다고 보지 않는다. 끊긴 것을 아는 동안은 요청이 없어 횟수를 보지 않는다.
+    var lasting = troubleIsLong && (!navigator.onLine || refreshFailCount >= FAILS_BEFORE_NOTICE);
+    var asking = lasting || hasGivenUpImage();
     // 오류 카드가 보이는 중이면 카드가 이미 알려 주므로 첫 단계 안내는 겹쳐 띄우지 않는다.
     var noticing = refreshFailCount >= FAILS_BEFORE_NOTICE && !hasLunchError(lunchItems);
     var text = '최신 메뉴를 확인하지 못했습니다. 다시 시도하는 중입니다.';
@@ -165,6 +210,7 @@
 
   function noteRefreshFailure() {
     refreshFailCount++;
+    startTroubleClock();
     updateStaleNotice();
     retrySoon();
   }
@@ -172,6 +218,7 @@
   function noteRefreshSuccess() {
     refreshFailCount = 0;
     retryDelay = RETRY_DELAY_MS;
+    clearTroubleClock();
     updateStaleNotice();
   }
 
@@ -244,6 +291,7 @@
 
   async function manualRefresh() {
     if (!navigator.onLine) {
+      startTroubleClock();
       updateStaleNotice();
       return;
     }
@@ -291,7 +339,6 @@
       markLunchChecked();
       noteRefreshSuccess();
     } catch (error) {
-      lastLunchFetchAt = 0;
       noteRefreshFailure();
     } finally {
       lunchFetching = false;
@@ -312,7 +359,6 @@
       if (!items.length) throw new Error('empty menu');
       renderLunchBoard(items);
       if (hasLunchError(lunchItems)) {
-        lastLunchFetchAt = 0;
         noteRefreshFailure();
       } else {
         markLunchChecked();
@@ -325,7 +371,6 @@
         message: '메뉴를 불러오지 못했습니다.'
       }]);
       // 다시 시도 버튼을 누르지 않아도 될 때까지 알아서 다시 받는다.
-      lastLunchFetchAt = 0;
       noteRefreshFailure();
     } finally {
       lunchFetching = false;
