@@ -856,6 +856,14 @@
       closeSidePanels();
       return;
     }
+    // ✕나 로또로 패널만 숨긴 진행 중인 판은 이어서 보여 준다. 새 판은 '다시 섞기'로만 만든다.
+    if (coffeeStarted && !coffeeDone) {
+      document.getElementById('lottoResult').hidden = true;
+      document.getElementById('coffeeGame').hidden = false;
+      syncQuickActionButtons();
+      document.getElementById('coffeeGame').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
     startCoffee();
   }
 
