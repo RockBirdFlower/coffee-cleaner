@@ -17,11 +17,13 @@ function getSeoulHour() {
 
 function secondsUntilSeoulMidnight() {
   const now = getSeoulNow();
-  const elapsed =
-    now.getUTCHours() * 3600 +
-    now.getUTCMinutes() * 60 +
-    now.getUTCSeconds();
-  return Math.max(0, 86400 - elapsed);
+  const elapsedMs =
+    (now.getUTCHours() * 3600 +
+      now.getUTCMinutes() * 60 +
+      now.getUTCSeconds()) * 1000 +
+    now.getUTCMilliseconds();
+  // 내림해야 캐시가 자정을 넘기지 않는다. 마지막 1초에는 0이 된다.
+  return Math.floor((86400000 - elapsedMs) / 1000);
 }
 
 module.exports = { getSeoulDateKey, getSeoulHour, secondsUntilSeoulMidnight };
