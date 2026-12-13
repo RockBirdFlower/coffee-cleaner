@@ -635,6 +635,8 @@
   }
 
   function applyLikes(payload) {
+    // 자정 전의 어제 응답이 늦게 올 수 있다. 지난 날짜는 버린다.
+    if (payload.date < likeDate) return;
     // 같은 날에는 숫자가 줄지 않으므로, 늦게 도착한 예전 응답이 방금 누른 좋아요를 지우지 않게 큰 값을 남긴다.
     var sameDay = likeCounts && payload.date === likeDate;
     // 응답에 빠진 식당(서버가 못 읽은 숫자)은 보이던 값을 그대로 둔다.
@@ -708,7 +710,8 @@
       if (payload && payload.ok) {
         // applyLikes가 날짜 변경 여부를 먼저 판정한 뒤 likeDate를 갱신하므로, saveMyLike보다 먼저 호출한다.
         applyLikes(payload);
-        saveMyLike(id);
+        // 그사이 새 날짜로 넘어가 버려진 어제 응답이면, 오늘 누른 것으로 남기지 않는다.
+        if (payload.date === likeDate) saveMyLike(id);
       }
     } catch (error) {
       // 실패하면 다시 누를 수 있게 버튼만 되돌린다.

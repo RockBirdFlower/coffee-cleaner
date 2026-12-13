@@ -108,6 +108,40 @@ test("새 날짜의 방문자 수가 0이면 어제 숫자를 숨기고, 1 이�
   );
 });
 
+// 오늘(06-16) 좋아요를 받았거나 받기 전인 화면에 응답이 차례로 올 때의 숫자와 날짜
+function applyLikesInOrder(payloads) {
+  const context = { likeCounts: null, likeDate: "", renderLikes() {} };
+  vm.runInNewContext(extractFunction("applyLikes"), context);
+  payloads.forEach(([date, dtech]) => context.applyLikes({ date, counts: { dtech } }));
+  return [context.likeDate, context.likeCounts.dtech];
+}
+
+test("새 날짜의 좋아요를 받은 뒤 온 어제 응답은 버린다", () => {
+  assert.deepEqual(applyLikesInOrder([["2026-06-16", 3], ["2026-06-15", 40]]), ["2026-06-16", 3]);
+  assert.deepEqual(applyLikesInOrder([["2026-06-15", 40], ["2026-06-16", 0]]), ["2026-06-16", 0]);
+});
+
+test("늦게 온 어제의 좋아요 응답은 오늘 누른 것으로 저장하지 않는다", async () => {
+  for (const [date, expected] of [["2026-06-15", []], ["2026-06-16", ["dtech"]]]) {
+    const saved = [];
+    const context = {
+      likeSending: false,
+      likeCounts: { dtech: 3 },
+      likeDate: "2026-06-16",
+      getMyLike: () => null,
+      saveMyLike: (id) => saved.push(id),
+      renderLikes() {},
+      fetchWithTimeout: async () => ({
+        ok: true,
+        json: async () => ({ ok: true, date, counts: { dtech: 4 } }),
+      }),
+    };
+    vm.runInNewContext(`${extractFunction("applyLikes")}\n${extractFunction("sendLike")}`, context);
+    await context.sendLike("dtech");
+    assert.deepEqual(saved, expected, date);
+  }
+});
+
 // 한 기기에서 [날짜, 시각, 사진] 순서대로 화면을 열었을 때 매번 뜨는 배지 문구를 모은다.
 function freshnessTexts(visits) {
   const functions = [
