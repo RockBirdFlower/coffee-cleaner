@@ -372,10 +372,12 @@
     return parts.length === 3 ? Number(parts[1]) + '월 ' + Number(parts[2]) + '일' : '';
   }
 
-  function formatStaleFreshness(prevDateKey, todayKey) {
+  // 그날 바뀐 것을 확인한 사진만 "M월 D일부터"로 쓴다. 그 밖의 날짜는 이 기기가 처음 본 날이라
+  // 사진은 그 전에 올라왔을 수 있으므로 "이전부터"로 쓴다.
+  function formatStaleFreshness(prevDateKey, todayKey, changedThatDay) {
     if (isYesterdayDateKey(prevDateKey, todayKey)) return '어제와 같은 사진';
     var md = formatMonthDay(prevDateKey);
-    return md ? md + '부터 같은 사진' : '이전과 같은 사진';
+    return md ? md + (changedThatDay ? '부터' : ' 이전부터') + ' 같은 사진' : '이전과 같은 사진';
   }
 
   function formatChangedSince(prevSeenDate, todayKey) {
@@ -442,7 +444,7 @@
       }
 
       if (prev.firstSeenDate < today) {
-        badges[item.id] = { tone: 'is-stale', text: formatStaleFreshness(prev.firstSeenDate, today) };
+        badges[item.id] = { tone: 'is-stale', text: formatStaleFreshness(prev.firstSeenDate, today, prev.changeKind === 'today') };
       } else if (prev.changeKind === 'today' && prev.firstSeenTime) {
         badges[item.id] = { tone: 'is-fresh', text: '오늘 변경 (' + prev.firstSeenTime + ')' };
       } else if (prev.changeKind === 'since' && prev.prevSeenDate) {

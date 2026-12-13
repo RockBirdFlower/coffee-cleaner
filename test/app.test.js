@@ -62,3 +62,63 @@ test("시작 전이거나 끝난 커피 내기를 다시 열면 새 판을 만�
   assert.equal(reopenCoffee(false, false).newGames, 1);
   assert.equal(reopenCoffee(true, true).newGames, 1);
 });
+
+// 한 기기에서 [날짜, 시각, 사진] 순서대로 화면을 열었을 때 매번 뜨는 배지 문구를 모은다.
+function freshnessTexts(visits) {
+  const functions = [
+    "isYesterdayDateKey", "formatMonthDay", "formatStaleFreshness", "formatChangedSince", "resolveLunchFreshness",
+  ].map(extractFunction).join("\n");
+  const map = {};
+  let visit;
+  const context = {
+    loadFreshnessMap: () => map,
+    saveFreshnessMap: () => true,
+    getSeoulDateKey: () => visit[0],
+    formatSeoulDate: () => visit[1],
+  };
+  vm.runInNewContext(functions, context);
+
+  return visits.map((next) => {
+    visit = next;
+    const badge = context.resolveLunchFreshness([{ id: "a", imageUrl: visit[2] }]).a;
+    return badge ? badge.text : "";
+  });
+}
+
+test("그날 옛 사진을 본 뒤 바뀌면 '오늘 변경'이고, 이후에는 바뀐 날짜부터 같은 사진이다", () => {
+  assert.deepEqual(freshnessTexts([
+    ["2026-12-14", "08:50", "A"],
+    ["2026-12-14", "10:40", "B"],
+    ["2026-12-14", "12:00", "B"],
+    ["2026-12-15", "09:00", "B"],
+    ["2026-12-16", "09:00", "B"],
+  ]), ["", "오늘 변경 (10:40)", "오늘 변경 (10:40)", "어제와 같은 사진", "12월 14일부터 같은 사진"]);
+});
+
+test("바뀐 날을 모르는 새 사진은 다음 날 이후에도 바뀐 날짜를 단정하지 않는다", () => {
+  assert.deepEqual(freshnessTexts([
+    ["2026-12-11", "11:00", "A"],
+    ["2026-12-14", "11:00", "B"],
+    ["2026-12-14", "12:00", "B"],
+    ["2026-12-15", "11:00", "B"],
+    ["2026-12-16", "11:00", "B"],
+  ]), [
+    "", "새 사진 (12월 11일 이후 바뀜)", "새 사진 (12월 11일 이후 바뀜)",
+    "어제와 같은 사진", "12월 14일 이전부터 같은 사진",
+  ]);
+});
+
+test("처음 본 사진이 그대로면 처음 본 날 이전부터 같은 사진이다", () => {
+  assert.deepEqual(freshnessTexts([
+    ["2026-12-11", "11:00", "A"],
+    ["2026-12-14", "11:00", "A"],
+  ]), ["", "12월 11일 이전부터 같은 사진"]);
+});
+
+test("기기 시계가 뒤로 가면 배지 없이 기준을 다시 잡는다", () => {
+  assert.deepEqual(freshnessTexts([
+    ["2026-12-15", "10:00", "A"],
+    ["2026-12-14", "09:00", "A"],
+    ["2026-12-14", "10:00", "B"],
+  ]), ["", "", "오늘 변경 (10:00)"]);
+});
