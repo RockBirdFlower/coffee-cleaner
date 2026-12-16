@@ -343,6 +343,7 @@ async function openPage({ ok = true, onLine = true } = {}) {
     net,
     wait,
     emit,
+    element: document.getElementById,
     // 타이머는 돌리지 않고 시계만 옮긴다.
     jump(seconds) {
       now += seconds * 1000;
@@ -474,4 +475,186 @@ test("연결이 끊긴 채 날짜가 바뀐 화면에 돌아오면 실패로 세
 
   await page.setOnline(true);
   assert.equal(page.net.reloads, 1);
+});
+
+// 화면 탭과 숫자야구
+const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+const css = fs.readFileSync(path.join(__dirname, "..", "style.css"), "utf8");
+
+test("처음 화면은 JS 없이도 식당 탭이고, 탭과 패널이 역할과 이름으로 이어져 있다", () => {
+  assert.match(html, /id="container" data-tab="lunch"/);
+  assert.match(html, /id="mainTabs" role="tablist" aria-label="[^"]+"/);
+  assert.match(html, /id="lunchTab" role="tab" data-main-tab="lunch" aria-selected="true" aria-controls="lunchBoard"/);
+  assert.match(html, /id="restTab" role="tab" data-main-tab="rest" aria-selected="false" aria-controls="restPanel" tabindex="-1"/);
+  assert.match(html, /id="lunchBoard" role="tabpanel" aria-labelledby="lunchTab"><\/div>/);
+  assert.match(html, /id="restPanel" role="tabpanel" aria-labelledby="restTab" hidden/);
+  // 탭 바는 모바일에서 order: -1인 로또·커피 패널보다 위에 있도록 #app 밖에 둔다.
+  assert.ok(html.indexOf('id="mainTabs"') < html.indexOf('<div id="app">'));
+});
+
+test("탭 패널은 hidden으로 실제로 숨고, PC에서는 같은 자리를 쓴다", () => {
+  assert.match(css, /\.actions\[hidden\] \{ display: none; \}/);
+  assert.match(css, /\.rest-panel\[hidden\] \{ display: none; \}/);
+  assert.match(css, /#lunchBoard,\s*#restPanel \{\s*grid-column: 1;\s*grid-row: 1 \/ span 2;/);
+  assert.match(css, /\.container\[data-tab="rest"\] :is\(#dayOffNotice, #staleNotice, #checkedFooter\) \{ display: none; \}/);
+});
+
+const tabTarget = (name) => ({ closest: () => ({ getAttribute: () => name }) });
+
+test("탭을 누르면 패널과 선택 상태가 바뀌고, 안내·푸터의 hidden은 건드리지 않는다", async () => {
+  const page = await openPage();
+  const attrs = {};
+  for (const id of ["container", "lunchTab", "restTab"]) {
+    attrs[id] = {};
+    page.element(id).setAttribute = (name, value) => { attrs[id][name] = value; };
+  }
+
+  for (const noticeHidden of [true, false]) {
+    for (const name of ["rest", "lunch"]) {
+      for (const id of ["dayOffNotice", "staleNotice", "checkedFooter"]) page.element(id).hidden = noticeHidden;
+      await page.click("mainTabs", tabTarget(name));
+
+      const rest = name === "rest";
+      assert.equal(page.element("restPanel").hidden, !rest);
+      assert.equal(page.element("lunchBoard").hidden, rest);
+      assert.equal(attrs.container["data-tab"], name);
+      assert.deepEqual(attrs.restTab, { "aria-selected": String(rest), tabindex: rest ? "0" : "-1" });
+      assert.deepEqual(attrs.lunchTab, { "aria-selected": String(!rest), tabindex: rest ? "-1" : "0" });
+      for (const id of ["dayOffNotice", "staleNotice", "checkedFooter"]) {
+        assert.equal(page.element(id).hidden, noticeHidden, id);
+      }
+    }
+  }
+});
+
+test("탭 바 바깥 여백을 누르면 아무것도 바뀌지 않는다", async () => {
+  const page = await openPage();
+  page.element("restPanel").hidden = true;
+  await page.click("mainTabs", { closest: () => null });
+  assert.equal(page.element("restPanel").hidden, true);
+});
+
+test("탭은 좌우 화살표와 Home·End로 옮기며 포커스가 따라가고, 다른 키와 조합키는 두고 본다", async () => {
+  const page = await openPage();
+  let focused = null;
+  for (const id of ["lunchTab", "restTab"]) page.element(id).focus = () => { focused = id; };
+  const press = (from, key, extra = {}) => {
+    focused = null;
+    let prevented = false;
+    page.element("mainTabs").listeners.keydown({
+      key, ...extra, target: tabTarget(from), preventDefault: () => { prevented = true; },
+    });
+    return [focused, prevented];
+  };
+
+  assert.deepEqual(press("lunch", "ArrowRight"), ["restTab", true]);
+  assert.deepEqual(press("rest", "ArrowRight"), ["lunchTab", true]);
+  assert.deepEqual(press("lunch", "ArrowLeft"), ["restTab", true]);
+  assert.deepEqual(press("rest", "Home"), ["lunchTab", true]);
+  assert.deepEqual(press("lunch", "End"), ["restTab", true]);
+  assert.deepEqual(press("rest", "Tab"), [null, false]);
+  assert.deepEqual(press("rest", "ArrowLeft", { altKey: true }), [null, false]);
+});
+
+function openBaseball(secret = "027") {
+  let focused = null;
+  const elements = {};
+  const context = {
+    BASEBALL_MAX_TRIES: 9,
+    baseballSecret: "",
+    baseballGuesses: [],
+    baseballDone: false,
+    document: {
+      getElementById: (id) => (elements[id] = elements[id] || {
+        value: "", disabled: false, textContent: "", innerHTML: "", focus() { focused = id; },
+      }),
+    },
+  };
+  const functions = [
+    "judgeBaseball", "formatBaseballResult", "baseballInputError", "submitBaseball", "resetBaseball",
+  ].map(extractFunction).join("\n");
+  vm.runInNewContext(functions, context);
+  context.makeBaseballSecret = () => secret;
+  const el = context.document.getElementById;
+  return {
+    context,
+    el,
+    focused: () => focused,
+    pitch(guess) {
+      el("baseballInput").value = guess;
+      context.submitBaseball({ preventDefault() {} });
+      return el("baseballStatus").textContent;
+    },
+  };
+}
+
+test("숫자야구 정답은 늘 서로 다른 숫자 3개다", () => {
+  const context = {};
+  vm.runInNewContext(extractFunction("makeBaseballSecret"), context);
+  for (let i = 0; i < 2000; i += 1) {
+    const secret = context.makeBaseballSecret();
+    assert.match(secret, /^\d{3}$/);
+    assert.equal(new Set(secret).size, 3, secret);
+  }
+});
+
+test("숫자야구는 자리까지 맞으면 스트라이크, 숫자만 맞으면 볼, 하나도 없으면 아웃이다", () => {
+  const context = {};
+  vm.runInNewContext(["judgeBaseball", "formatBaseballResult"].map(extractFunction).join("\n"), context);
+  const call = (guess) => context.formatBaseballResult(context.judgeBaseball("027", guess));
+  assert.equal(call("027"), "3스트라이크");
+  assert.equal(call("072"), "1스트라이크 2볼");
+  assert.equal(call("270"), "3볼");
+  assert.equal(call("051"), "1스트라이크");
+  assert.equal(call("503"), "1볼");
+  assert.equal(call("345"), "아웃");
+});
+
+test("숫자야구에서 잘못 넣거나 이미 던진 숫자는 기회를 쓰지 않는다", () => {
+  const game = openBaseball();
+  for (const bad of ["", "12", "1234", "1a3", "<b>"]) assert.equal(game.pitch(bad), "숫자 3자리를 입력해 주세요", bad);
+  assert.equal(game.pitch("112"), "서로 다른 숫자 3개를 입력해 주세요");
+  assert.equal(game.context.baseballGuesses.length, 0);
+  assert.equal(game.pitch("345"), "345: 아웃. 8번 남았습니다");
+  assert.equal(game.pitch("345"), "이미 던진 숫자입니다");
+  assert.equal(game.context.baseballGuesses.length, 1);
+});
+
+test("숫자야구는 맞히면 입력을 잠그고 새 게임 버튼으로 포커스를 옮긴다", () => {
+  const game = openBaseball();
+  game.pitch("345");
+  assert.equal(game.focused(), "baseballInput");
+  assert.equal(game.pitch("027"), "정답! 2번 만에 맞혔습니다");
+  assert.equal(game.el("baseballInput").disabled, true);
+  assert.equal(game.el("baseballSubmitBtn").disabled, true);
+  assert.equal(game.focused(), "baseballResetBtn");
+  game.pitch("123");
+  assert.equal(game.context.baseballGuesses.length, 2);
+});
+
+test("숫자야구는 9번 안에 못 맞히면 정답을 알려 주고 끝난다", () => {
+  const game = openBaseball();
+  const misses = ["345", "346", "348", "349", "356", "358", "359", "368"];
+  for (const guess of misses) game.pitch(guess);
+  assert.equal(game.context.baseballDone, false);
+  assert.equal(game.pitch("369"), "아웃. 아쉬워요, 정답은 027이었습니다");
+  assert.equal(game.context.baseballDone, true);
+});
+
+test("숫자야구 새 게임은 기록과 정답을 지우고 다시 던질 수 있게 한다", () => {
+  const game = openBaseball();
+  game.pitch("027");
+  game.context.resetBaseball();
+  assert.equal(game.context.baseballSecret, "");
+  assert.equal(game.el("baseballHistory").innerHTML, "");
+  assert.equal(game.el("baseballStatus").textContent, "9번 남았습니다");
+  assert.equal(game.el("baseballInput").disabled, false);
+  assert.equal(game.el("baseballSubmitBtn").disabled, false);
+  assert.equal(game.pitch("345"), "345: 아웃. 8번 남았습니다");
+});
+
+test("숫자야구 폼과 새 게임 버튼에 처리기가 걸려 있다", async () => {
+  const page = await openPage();
+  assert.equal(typeof page.element("baseballForm").listeners.submit, "function");
+  assert.equal(typeof page.element("baseballResetBtn").listeners.click, "function");
 });
