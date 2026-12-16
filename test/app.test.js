@@ -585,6 +585,11 @@ function openBaseball(secret = "027") {
       context.submitBaseball({ preventDefault() {} });
       return el("baseballStatus").textContent;
     },
+    // 브라우저처럼 Enter 는 포커스된 곳에 간다: 새 게임 버튼이면 클릭, 열린 입력칸이면 제출, 그 밖에는 아무 일도 없다.
+    pressEnter() {
+      if (focused === "baseballResetBtn") context.resetBaseball();
+      else if (focused === "baseballInput" && !el("baseballInput").disabled) context.submitBaseball({ preventDefault() {} });
+    },
   };
 }
 
@@ -620,14 +625,14 @@ test("숫자야구에서 잘못 넣거나 이미 던진 숫자는 기회를 쓰�
   assert.equal(game.context.baseballGuesses.length, 1);
 });
 
-test("숫자야구는 맞히면 입력을 잠그고 새 게임 버튼으로 포커스를 옮긴다", () => {
+test("숫자야구는 맞히면 입력을 잠그고 결과 문구로 포커스를 옮긴다", () => {
   const game = openBaseball();
   game.pitch("345");
   assert.equal(game.focused(), "baseballInput");
   assert.equal(game.pitch("027"), "정답! 2번 만에 맞혔습니다");
   assert.equal(game.el("baseballInput").disabled, true);
   assert.equal(game.el("baseballSubmitBtn").disabled, true);
-  assert.equal(game.focused(), "baseballResetBtn");
+  assert.equal(game.focused(), "baseballStatus");
   game.pitch("123");
   assert.equal(game.context.baseballGuesses.length, 2);
 });
@@ -639,6 +644,31 @@ test("숫자야구는 9번 안에 못 맞히면 정답을 알려 주고 끝난�
   assert.equal(game.context.baseballDone, false);
   assert.equal(game.pitch("369"), "아웃. 아쉬워요, 정답은 027이었습니다");
   assert.equal(game.context.baseballDone, true);
+});
+
+for (const [name, guesses] of [
+  ["맞힌", ["345", "027"]],
+  ["기회를 다 쓴", ["345", "346", "348", "349", "356", "358", "359", "368", "369"]],
+]) {
+  test(`숫자야구는 ${name} 직후 Enter 를 더 눌러도 결과와 기록이 남는다`, () => {
+    const game = openBaseball();
+    for (const guess of guesses) game.pitch(guess);
+    assert.equal(game.context.baseballDone, true);
+    assert.equal(game.focused(), "baseballStatus");
+    const status = game.el("baseballStatus").textContent;
+    const history = game.el("baseballHistory").innerHTML;
+    assert.equal(history.match(/<li>/g).length, guesses.length);
+    game.pressEnter();
+    game.pressEnter();
+    assert.equal(game.context.baseballDone, true);
+    assert.equal(game.el("baseballStatus").textContent, status);
+    assert.equal(game.el("baseballHistory").innerHTML, history);
+  });
+}
+
+test("숫자야구 결과 문구는 포커스를 받을 수 있고 Tab 순서에는 들지 않는다", () => {
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "index.html"), "utf8");
+  assert.match(html, /<p[^>]*id="baseballStatus"[^>]*tabindex="-1"/);
 });
 
 test("숫자야구 새 게임은 기록과 정답을 지우고 다시 던질 수 있게 한다", () => {

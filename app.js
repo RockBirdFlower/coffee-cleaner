@@ -1260,8 +1260,8 @@
     baseballDone = true;
     input.disabled = true;
     document.getElementById('baseballSubmitBtn').disabled = true;
-    // 잠긴 입력칸에 있던 포커스를 잃지 않게 다음에 누를 버튼으로 옮긴다.
-    document.getElementById('baseballResetBtn').focus();
+    // 잠긴 입력칸에 있던 포커스를 결과 문구로 옮긴다. 새 게임 버튼에 두면 이어 누른 Enter 에 결과와 기록이 지워진다.
+    status.focus();
   }
 
   function resetBaseball() {
