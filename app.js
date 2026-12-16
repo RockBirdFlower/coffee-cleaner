@@ -1151,7 +1151,137 @@
     }
   }
 
-  // 8. UI 이벤트 바인딩 (인라인 onclick 없이 이벤트 위임으로 처리)
+  // 8. 화면 탭: 기본 탭(식당)은 HTML에 적혀 있다.
+  // 안내·푸터의 hidden은 메뉴·공휴일 코드가 쓰므로 건드리지 않고, data-tab을 보고 CSS로만 가린다.
+  var MAIN_TABS = [
+    { name: 'lunch', tabId: 'lunchTab', panelId: 'lunchBoard' },
+    { name: 'rest', tabId: 'restTab', panelId: 'restPanel' }
+  ];
+
+  function selectMainTab(name) {
+    MAIN_TABS.forEach(function (item) {
+      var selected = item.name === name;
+      var tab = document.getElementById(item.tabId);
+      tab.setAttribute('aria-selected', String(selected));
+      tab.setAttribute('tabindex', selected ? '0' : '-1');
+      document.getElementById(item.panelId).hidden = !selected;
+    });
+    document.getElementById('container').setAttribute('data-tab', name);
+  }
+
+  function onMainTabClick(event) {
+    var tab = event.target.closest('[data-main-tab]');
+    if (tab) selectMainTab(tab.getAttribute('data-main-tab'));
+  }
+
+  // 탭 사이는 좌우 화살표와 Home·End로 옮기고, Tab 키는 선택된 탭에서 내용으로 빠져나간다.
+  function onMainTabKeydown(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var tab = event.target.closest('[data-main-tab]');
+    if (!tab) return;
+    var index = MAIN_TABS.findIndex(function (item) { return item.name === tab.getAttribute('data-main-tab'); });
+    var count = MAIN_TABS.length;
+    var next;
+    if (event.key === 'ArrowRight') next = (index + 1) % count;
+    else if (event.key === 'ArrowLeft') next = (index + count - 1) % count;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = count - 1;
+    else return;
+    event.preventDefault();
+    selectMainTab(MAIN_TABS[next].name);
+    document.getElementById(MAIN_TABS[next].tabId).focus();
+  }
+
+  // 9. 숫자야구: 서로 다른 숫자 3개를 정해진 횟수 안에 맞힌다. 정답은 첫 공을 던질 때 정한다.
+  var BASEBALL_MAX_TRIES = 9;
+  var baseballSecret = '';
+  var baseballGuesses = [];
+  var baseballDone = false;
+
+  function makeBaseballSecret() {
+    var digits = '0123456789'.split('');
+    var secret = '';
+    while (secret.length < 3) secret += digits.splice(Math.floor(Math.random() * digits.length), 1)[0];
+    return secret;
+  }
+
+  function judgeBaseball(secret, guess) {
+    var strikes = 0;
+    var balls = 0;
+    for (var i = 0; i < 3; i++) {
+      if (guess[i] === secret[i]) strikes++;
+      else if (secret.indexOf(guess[i]) !== -1) balls++;
+    }
+    return { strikes: strikes, balls: balls };
+  }
+
+  function formatBaseballResult(result) {
+    var parts = [];
+    if (result.strikes) parts.push(result.strikes + '스트라이크');
+    if (result.balls) parts.push(result.balls + '볼');
+    return parts.length ? parts.join(' ') : '아웃';
+  }
+
+  function baseballInputError(guess) {
+    if (!/^[0-9]{3}$/.test(guess)) return '숫자 3자리를 입력해 주세요';
+    if (guess[0] === guess[1] || guess[0] === guess[2] || guess[1] === guess[2]) return '서로 다른 숫자 3개를 입력해 주세요';
+    if (baseballGuesses.indexOf(guess) !== -1) return '이미 던진 숫자입니다';
+    return '';
+  }
+
+  function submitBaseball(event) {
+    event.preventDefault();
+    if (baseballDone) return;
+    var input = document.getElementById('baseballInput');
+    var status = document.getElementById('baseballStatus');
+    var guess = input.value.trim();
+    // 잘못 넣은 입력은 기회를 쓰지 않는다.
+    var error = baseballInputError(guess);
+    if (error) {
+      status.textContent = error;
+      input.focus();
+      return;
+    }
+    if (!baseballSecret) baseballSecret = makeBaseballSecret();
+    baseballGuesses.push(guess);
+    var result = judgeBaseball(baseballSecret, guess);
+    var text = formatBaseballResult(result);
+    // 입력값은 위에서 숫자 3자리로 확인했다.
+    document.getElementById('baseballHistory').innerHTML += '<li><b>' + guess + '</b><span>' + text + '</span></li>';
+    input.value = '';
+    var left = BASEBALL_MAX_TRIES - baseballGuesses.length;
+    if (result.strikes === 3) status.textContent = '정답! ' + baseballGuesses.length + '번 만에 맞혔습니다';
+    else if (!left) status.textContent = text + '. 아쉬워요, 정답은 ' + baseballSecret + '이었습니다';
+    else {
+      status.textContent = guess + ': ' + text + '. ' + left + '번 남았습니다';
+      input.focus();
+      return;
+    }
+    baseballDone = true;
+    input.disabled = true;
+    document.getElementById('baseballSubmitBtn').disabled = true;
+    // 잠긴 입력칸에 있던 포커스를 결과 문구로 옮긴다. 새 게임 버튼에 두면 이어 누른 Enter 에 결과와 기록이 지워진다.
+    status.focus();
+  }
+
+  function resetBaseball() {
+    baseballSecret = '';
+    baseballGuesses = [];
+    baseballDone = false;
+    var input = document.getElementById('baseballInput');
+    input.disabled = false;
+    input.value = '';
+    document.getElementById('baseballSubmitBtn').disabled = false;
+    document.getElementById('baseballHistory').innerHTML = '';
+    document.getElementById('baseballStatus').textContent = BASEBALL_MAX_TRIES + '번 남았습니다';
+    input.focus();
+  }
+
+  // 10. UI 이벤트 바인딩 (인라인 onclick 없이 이벤트 위임으로 처리)
+  document.getElementById('mainTabs').addEventListener('click', onMainTabClick);
+  document.getElementById('mainTabs').addEventListener('keydown', onMainTabKeydown);
+  document.getElementById('baseballForm').addEventListener('submit', submitBaseball);
+  document.getElementById('baseballResetBtn').addEventListener('click', resetBaseball);
   document.getElementById('weatherLine').addEventListener('click', toggleWeatherExtra);
   document.getElementById('lottoToggleBtn').addEventListener('click', toggleLotto);
   document.getElementById('coffeeToggleBtn').addEventListener('click', toggleCoffee);
@@ -1200,7 +1330,7 @@
     if (!event.target.closest('img, .lunch-name, .lunch-modal-tab')) closeLunchModal();
   });
 
-  // 9. 초기화
+  // 11. 초기화
   // 자정 새로고침으로 붙은 ?refresh= 쿼리는 주소창에 남기지 않는다.
   if (window.location.search.indexOf('refresh=') !== -1) {
     try { history.replaceState(null, '', window.location.pathname); } catch (error) {}
