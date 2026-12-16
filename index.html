@@ -18,7 +18,7 @@
 </head>
 
 <body>
-  <div class="container" id="container" data-tab="lunch">
+  <div class="container">
     <header>
       <h1>오늘의 점심</h1>
       <p class="today-date">
@@ -28,64 +28,59 @@
           <span class="weekday-chip" id="todayWeekday"></span>
         </span>
         <span class="visit-count" id="visitCount" hidden></span>
+        <span class="holiday-dday" id="nextHoliday" hidden></span>
       </p>
     </header>
     <div class="weather-line" id="weatherLine" hidden></div>
-    <div class="main-tabs" id="mainTabs" role="tablist" aria-label="화면 선택">
-      <button type="button" class="main-tab" id="lunchTab" role="tab" data-main-tab="lunch" aria-selected="true" aria-controls="lunchBoard">식당</button>
-      <button type="button" class="main-tab" id="restTab" role="tab" data-main-tab="rest" aria-selected="false" aria-controls="restPanel" tabindex="-1">휴식</button>
-    </div>
     <p class="dayoff-notice" id="dayOffNotice" hidden>주말에는 이전 메뉴가 표시될 수 있습니다.</p>
     <p class="dayoff-notice" id="staleNotice" hidden></p>
 
     <div id="app">
-      <div class="actions" id="lunchBoard" role="tabpanel" aria-labelledby="lunchTab"></div>
-      <div class="rest-panel" id="restPanel" role="tabpanel" aria-labelledby="restTab" hidden>
-        <section class="baseball" aria-labelledby="baseballTitle">
-          <h2 class="baseball-title" id="baseballTitle">숫자야구</h2>
-          <p class="baseball-rule" id="baseballRule">서로 다른 숫자 3개를 9번 안에 맞혀 보세요. 숫자와 자리가 모두 맞으면 스트라이크, 숫자만 맞으면 볼입니다. 0으로 시작할 수 있어요.</p>
-          <form class="baseball-form" id="baseballForm" novalidate>
-            <input class="baseball-input" id="baseballInput" type="text" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="예: 027" aria-label="숫자 3자리" aria-describedby="baseballRule">
-            <button type="submit" class="btn" id="baseballSubmitBtn">던지기</button>
-          </form>
-          <p class="baseball-status" id="baseballStatus" role="status" tabindex="-1">9번 남았습니다</p>
-          <ol class="baseball-history" id="baseballHistory" aria-label="던진 기록"></ol>
-          <div class="panel-actions">
-            <button type="button" class="btn-subtle" id="baseballResetBtn">새 게임</button>
-          </div>
-        </section>
-      </div>
+      <div class="actions" id="lunchBoard"></div>
 
-      <div class="quick-actions">
-        <button type="button" class="btn" id="lottoToggleBtn" aria-expanded="false">로또<span class="btn-long"> 번호 뽑기</span></button>
-        <button type="button" class="btn" id="coffeeToggleBtn" aria-expanded="false">커피 내기</button>
-      </div>
-      <div class="side-panels">
-        <div id="lottoResult" class="lotto-result" hidden>
-          <button type="button" class="panel-close" data-close-panel aria-label="로또 패널 닫기">✕</button>
-          <div class="lotto-label">이번 주 행운의 번호</div>
-          <div class="lotto-numbers" id="lottoNumbers"></div>
-          <div class="lotto-bonus">
-            <span class="lotto-plus">+</span>
-            <span class="lotto-bonus-ball" id="lottoBonus"></span>
-          </div>
-          <div class="panel-actions">
-            <button type="button" class="btn-subtle" id="lottoCopyBtn">번호 복사</button>
-            <button type="button" class="btn-subtle" id="lottoRerollBtn">다시 뽑기</button>
-          </div>
-        </div>
-        <div id="coffeeGame" class="coffee-game" hidden>
-          <button type="button" class="panel-close" data-close-panel aria-label="커피 내기 닫기">✕</button>
-          <div class="coffee-stepper">
-            <button type="button" class="coffee-step" id="coffeeDec" aria-label="인원 줄이기">−</button>
-            <span class="coffee-count" id="coffeeCount"></span>
-            <button type="button" class="coffee-step" id="coffeeInc" aria-label="인원 늘리기">+</button>
-          </div>
-          <div class="coffee-cards" id="coffeeCards"></div>
-          <div class="coffee-status" id="coffeeStatus" aria-live="polite"></div>
-          <div class="panel-actions">
-            <button type="button" class="btn-subtle" id="coffeeCopyBtn" hidden>결과 복사</button>
-            <button type="button" class="btn-subtle" id="coffeeShuffleBtn">다시 섞기</button>
+      <div class="game-overlay" id="gameModal" role="dialog" aria-modal="true">
+        <div class="game-sheet">
+          <button type="button" class="game-close" aria-label="닫기">✕</button>
+          <div class="game-body">
+            <section class="game-panel" data-game-panel="coffee" aria-labelledby="coffeeTitle" hidden>
+              <h2 class="game-title" id="coffeeTitle">커피 내기</h2>
+              <div class="coffee-stepper">
+                <button type="button" class="coffee-step" id="coffeeDec" aria-label="인원 줄이기">−</button>
+                <span class="coffee-count" id="coffeeCount"></span>
+                <button type="button" class="coffee-step" id="coffeeInc" aria-label="인원 늘리기">+</button>
+              </div>
+              <div class="coffee-cards" id="coffeeCards"></div>
+              <div class="coffee-status" id="coffeeStatus" aria-live="polite"></div>
+              <div class="game-actions">
+                <button type="button" class="btn-subtle" id="coffeeCopyBtn" hidden>결과 복사</button>
+                <button type="button" class="btn-subtle" id="coffeeShuffleBtn">다시 섞기</button>
+              </div>
+            </section>
+            <section class="game-panel baseball" data-game-panel="baseball" aria-labelledby="baseballTitle" hidden>
+              <h2 class="game-title" id="baseballTitle">숫자야구</h2>
+              <button type="button" class="btn-subtle" id="baseballResetBtn">새 게임</button>
+              <p class="baseball-rule" id="baseballRule">서로 다른 숫자 3개를 맞혀 보세요.<br><b>S</b> 숫자와 자리가 맞음 · <b>B</b> 숫자만 맞음</p>
+              <form class="baseball-form" id="baseballForm" novalidate>
+                <input class="baseball-input" id="baseballInput" type="text" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="예: 027" aria-label="숫자 3자리" aria-describedby="baseballRule">
+                <button type="submit" class="btn" id="baseballSubmitBtn">던지기</button>
+              </form>
+              <p class="baseball-status" id="baseballStatus" role="status" tabindex="-1">9번 남았습니다</p>
+              <ol class="baseball-history" id="baseballHistory" aria-label="던진 기록"></ol>
+            </section>
+            <section class="game-panel" data-game-panel="lotto" aria-labelledby="lottoTitle" hidden>
+              <h2 class="game-title" id="lottoTitle">로또 번호</h2>
+              <div class="lotto-box">
+                <div class="lotto-numbers" id="lottoNumbers"><span class="lotto-ball is-empty">?</span><span class="lotto-ball is-empty">?</span><span class="lotto-ball is-empty">?</span><span class="lotto-ball is-empty">?</span><span class="lotto-ball is-empty">?</span><span class="lotto-ball is-empty">?</span></div>
+                <div class="lotto-bonus">
+                  <span class="lotto-plus">+</span>
+                  <span class="lotto-bonus-ball is-empty" id="lottoBonus">?</span>
+                </div>
+              </div>
+              <div class="game-actions">
+                <button type="button" class="btn-subtle" id="lottoCopyBtn" hidden>번호 복사</button>
+                <button type="button" class="btn-subtle is-primary" id="lottoRerollBtn">번호 뽑기</button>
+              </div>
+            </section>
           </div>
         </div>
       </div>
@@ -101,5 +96,10 @@
       <button type="button" class="refresh-btn" id="manualRefreshBtn">새로고침</button>
     </div>
   </div>
+  <nav class="game-dock" id="gameDock" aria-label="놀이">
+    <button type="button" data-game="coffee" aria-haspopup="dialog">커피 내기</button>
+    <button type="button" data-game="baseball" aria-haspopup="dialog">숫자야구</button>
+    <button type="button" data-game="lotto" aria-haspopup="dialog">로또</button>
+  </nav>
 </body>
 </html>

@@ -15,7 +15,8 @@ body {
   color: var(--text);
   font-family: 'Noto Sans KR', sans-serif;
   min-height: 100vh;
-  padding: 20px;
+  /* 아래 여백은 늘 떠 있는 놀이 버튼 줄의 자리다. */
+  padding: 20px 20px 88px;
 }
 
 body.modal-open { overflow: hidden; }
@@ -109,6 +110,20 @@ h1 {
 }
 
 .visit-count[hidden] { display: none; }
+
+/* 다음 공휴일까지 남은 날 */
+.holiday-dday {
+  min-width: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(245, 181, 68, 0.14);
+  color: var(--accent);
+  font-size: 0.86em;
+  font-weight: 700;
+  word-break: keep-all;
+}
+
+.holiday-dday[hidden] { display: none; }
 
 /* Weather: 화면 폭을 다 쓰고, 항목 수(PC 최대 6개, 그 외 3~4개)가 달라져도 같은 폭으로 나뉘는 한 줄 카드 */
 .weather-line {
@@ -210,51 +225,6 @@ h1 {
 .weather-dot.is-bad { background: #f5a04a; }
 .weather-dot.is-worst { background: #f06a6a; }
 
-/* 화면 탭 */
-.main-tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 16px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-}
-
-.main-tab {
-  flex: 1;
-  min-height: 38px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
-}
-
-.main-tab[aria-selected="true"] {
-  border-color: var(--accent);
-  background: var(--surface2);
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.main-tab:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 1px;
-}
-
-@media (hover: hover) {
-  .main-tab:hover { color: var(--text); }
-  .main-tab[aria-selected="true"]:hover { color: var(--accent); }
-}
-
-/* 식단표에 대한 안내와 푸터는 식당 탭에서만 보인다. */
-.container[data-tab="rest"] :is(#dayOffNotice, #staleNotice, #checkedFooter) { display: none; }
-
 .dayoff-notice {
   margin: -8px 0 16px;
   font-size: 13px;
@@ -327,8 +297,6 @@ h1 {
   gap: 12px;
   margin-bottom: 20px;
 }
-
-.actions[hidden] { display: none; }
 
 .lunch-modal-item { flex: 1; }
 
@@ -527,63 +495,127 @@ h1 {
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Lotto */
-.quick-actions {
+/* 놀이 버튼 줄: 화면 아래 가운데에 늘 떠 있다. */
+.game-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 50;
+  transform: translateX(-50%);
   display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid #454c56;
+  border-radius: 999px;
+  background: #262b32;
+  box-shadow: 0 10px 30px rgba(0,0,0,.55);
 }
 
-.quick-actions .btn {
-  flex: 1;
-  white-space: nowrap;
-}
-
-.quick-actions .btn.is-active {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.lotto-result,
-.coffee-game {
-  position: relative;
-  margin-bottom: 20px;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-  text-align: center;
-}
-
-.lotto-result[hidden],
-.coffee-game[hidden] { display: none; }
-
-.panel-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 50%;
+.game-dock button {
+  min-height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
   background: transparent;
-  color: var(--text-muted);
-  font-size: 14px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.game-dock button:focus-visible {
+  background: var(--accent);
+  color: #1a1406;
+  outline: none;
 }
 
 @media (hover: hover) {
-  .panel-close:hover {
-    background: var(--surface2);
-    color: var(--text);
+  .game-dock button:hover {
+    background: var(--accent);
+    color: #1a1406;
   }
 }
 
-.panel-actions {
+/* 놀이 창: PC는 가운데, 휴대폰은 아래에서 올라온 모양. 내용이 길면 창 안에서 스크롤한다. */
+.game-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 7, 9, 0.78);
+  overscroll-behavior: contain;
+}
+
+.game-overlay.active { display: flex; }
+
+.game-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  min-height: min(480px, 100%);
+  max-height: 100%;
+  border-radius: 22px;
+  background: #1d2127;
+  overflow: hidden;
+}
+
+/* ✕는 스크롤되는 영역 밖에 두어 늘 누를 수 있다. 위 띠는 그 자리다. */
+.game-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.game-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 56px;
+  padding: 0 28px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.game-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 26px;
+  /* 남는 높이에서는 가운데에 오고, 넘칠 때는 위가 잘리지 않는다. */
+  margin: auto 0;
+  padding: 3px;
+  text-align: center;
+}
+
+.game-panel[hidden] { display: none; }
+
+.game-title {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.game-actions {
   display: flex;
   justify-content: center;
   gap: 8px;
-  margin-top: 16px;
 }
 
 .btn-subtle {
@@ -596,36 +628,41 @@ h1 {
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color 0.15s;
 }
+
+.btn-subtle[hidden] { display: none; }
 
 @media (hover: hover) {
   .btn-subtle:hover { border-color: var(--text-muted); }
 }
 
-.lotto-label {
-  margin-bottom: 14px;
-  font-size: 13px;
-  color: var(--text-muted);
+/* Lotto */
+.lotto-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
 }
 
 .lotto-numbers {
   display: flex;
   justify-content: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .lotto-ball,
 .lotto-bonus-ball {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: min(66px, calc((100vw - 200px) / 7));
+  height: min(66px, calc((100vw - 200px) / 7));
   border-radius: 50%;
-  font-size: 15px;
+  font-size: 24px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: #fff;
@@ -633,6 +670,13 @@ h1 {
 }
 
 .lotto-bonus-ball { border: 2px dashed var(--text-muted); }
+
+.is-empty {
+  color: var(--text-muted);
+  text-shadow: none;
+}
+
+.lotto-ball.is-empty { background: var(--surface2); }
 
 .ball-yellow { background: linear-gradient(135deg, #fbc531, #e1a820); }
 .ball-blue { background: linear-gradient(135deg, #4a90d9, #2c6cb0); }
@@ -645,7 +689,6 @@ h1 {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin-top: 12px;
 }
 
 .lotto-plus {
@@ -653,13 +696,27 @@ h1 {
   color: var(--text-muted);
 }
 
+#lottoCopyBtn,
+#lottoRerollBtn {
+  min-height: 48px;
+  padding: 12px 20px;
+  font-size: 16px;
+}
+
+#lottoRerollBtn.is-primary {
+  padding: 12px 26px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #1a1406;
+  font-weight: 700;
+}
+
 /* Coffee bet */
 .coffee-stepper {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  margin-bottom: 14px;
+  gap: 8px;
 }
 
 .coffee-step {
@@ -680,51 +737,57 @@ h1 {
 }
 
 .coffee-count {
-  min-width: 40px;
-  font-size: 15px;
+  min-width: 64px;
+  font-size: 20px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .coffee-cards {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  max-width: 320px;
-  margin: 0 auto;
+  grid-template-columns: repeat(var(--cols, 4), minmax(0, var(--card-max, 136px)));
+  justify-content: center;
+  gap: 14px;
+  width: 100%;
 }
 
+/* 6명부터는 두 줄이라 카드를 조금 줄인다. */
+.coffee-cards:has(> :nth-child(6)) { --card-max: 104px; }
+
 .coffee-card {
-  aspect-ratio: 3 / 4;
-  border: 1px solid var(--border);
+  aspect-ratio: 5 / 7;
+  min-width: 0;
+  padding: 0;
+  border: 0;
   border-radius: 10px;
-  background: var(--surface2);
-  color: var(--text-muted);
+  background: var(--accent);
+  color: rgba(20, 16, 6, 0.55);
   font-family: inherit;
-  font-size: 18px;
+  font-size: 30px;
   font-weight: 700;
   cursor: pointer;
-  transition: border-color 0.15s, transform 0.15s, opacity 0.15s;
+  transition: transform 0.15s, opacity 0.15s;
 }
 
 .coffee-card:active { transform: scale(0.96); }
 
-.coffee-card:disabled {
-  cursor: default;
-  opacity: 0.45;
+.coffee-card:disabled { cursor: default; }
+
+.coffee-card:disabled:not(.is-flipped) { opacity: 0.25; }
+
+.coffee-card.is-safe {
+  background: var(--surface2);
+  color: var(--text-muted);
+  font-size: 15px;
 }
 
-.coffee-card.is-safe { font-size: 13px; }
-
 .coffee-card.is-loser {
-  border-color: var(--accent);
-  background: var(--accent);
-  font-size: 24px;
-  opacity: 1;
+  background: #fff;
+  font-size: 44px;
 }
 
 @media (hover: hover) {
-  .coffee-card:not(:disabled):hover { border-color: var(--accent); }
+  .coffee-card:not(:disabled):hover { transform: translateY(-4px); }
 }
 
 /* 고른 카드는 옆으로 뒤집히며 결과가 드러난다. */
@@ -740,36 +803,30 @@ h1 {
 }
 
 .coffee-status {
-  margin-top: 14px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-/* 휴식 탭: 숫자야구 */
-.rest-panel[hidden] { display: none; }
-
-.baseball {
-  max-width: 420px;
-  margin: 0 auto 20px;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-  text-align: center;
-}
-
-.baseball-title {
-  margin-bottom: 8px;
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 700;
-}
-
-.baseball-rule {
-  margin-bottom: 16px;
-  font-size: 13px;
   color: var(--text-muted);
   word-break: keep-all;
 }
+
+/* 숫자야구 */
+.baseball { gap: 20px; }
+
+.baseball > * {
+  width: 100%;
+  max-width: 440px;
+}
+
+.baseball > .btn-subtle { width: auto; }
+
+.baseball-rule {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-muted);
+  word-break: keep-all;
+}
+
+.baseball-rule b { color: var(--text); }
 
 .baseball-form {
   display: flex;
@@ -779,23 +836,38 @@ h1 {
 .baseball-input {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
+  min-height: 68px;
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface2);
   color: var(--text);
   font-family: inherit;
-  font-size: 20px;
+  font-size: 32px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
-.baseball-input::placeholder { color: var(--text-muted); }
+.baseball-input::placeholder {
+  color: var(--text-muted);
+  font-size: 20px;
+  font-weight: 400;
+}
 
 .baseball-input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+.baseball-form .btn {
+  flex: none;
+  width: 110px;
+  padding: 12px 8px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #1a1406;
+  font-weight: 700;
 }
 
 .baseball-input:disabled,
@@ -804,29 +876,54 @@ h1 {
   cursor: default;
 }
 
+/* 결과 문구가 두 줄이 되어도 아래 기록 칸이 밀리지 않게 두 줄 자리를 잡아 둔다. */
 .baseball-status {
-  margin-top: 14px;
-  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3em;
+  font-size: 18px;
+  line-height: 1.5;
+  font-weight: 700;
   word-break: keep-all;
 }
 
 .baseball-history {
   list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .baseball-history li {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-  padding: 8px 14px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 4px;
+  border: 1px dashed var(--border);
   border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.baseball-history li.is-used,
+.baseball-history li.is-hit {
+  border-style: solid;
   background: var(--surface2);
-  font-size: 14px;
+  color: var(--text);
+}
+
+.baseball-history li.is-hit {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .baseball-history b {
-  letter-spacing: 0.2em;
+  font-size: 15px;
+  letter-spacing: 0.12em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -905,17 +1002,17 @@ h1 {
 
 .lunch-modal-content .lunch-modal-item { text-align: center; }
 
-/* PC: 식단표 두 개를 화면 높이에 맞춰 크게 놓고 로또는 오른쪽 열로 옮긴다. */
+/* PC: 식단표 두 개를 화면 높이에 맞춰 크게 놓는다. 312px는 식단표 위의 머리말과 아래 놀이 버튼 줄의 몫이다. */
 @media (min-width: 1024px) {
   :root {
-    --menu-height: max(560px, calc(100vh - 228px));
+    --menu-height: max(560px, calc(100vh - 312px));
     /* 식단표 비율(약 1 : 1.414) 두 장과 사이 간격의 폭 */
     --menu-board-width: calc(var(--menu-height) * 1.414 + 20px);
   }
 
-  body { padding: 24px 40px; }
+  body { padding: 24px 40px 88px; }
 
-  .container { max-width: calc(var(--menu-board-width) + 32px + 300px); }
+  .container { max-width: var(--menu-board-width); }
 
   header { padding: 8px 0 16px; }
 
@@ -941,21 +1038,6 @@ h1 {
 
   .lunch-modal-tabs { display: none; }
 
-  #app {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
-    grid-template-rows: auto 1fr;
-    column-gap: 32px;
-    align-items: start;
-  }
-
-  /* 두 탭 패널이 같은 자리를 써야 오른쪽 패널이 아래로 밀리지 않는다. */
-  #lunchBoard,
-  #restPanel {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-  }
-
   #lunchBoard {
     gap: 20px;
     margin-bottom: 0;
@@ -968,58 +1050,33 @@ h1 {
     height: var(--menu-height);
   }
 
-  .quick-actions {
-    grid-column: 2;
-    grid-row: 1;
-    margin-top: 32px;
-  }
-
-  .quick-actions .btn { padding: 12px 10px; }
-
-  .side-panels {
-    grid-column: 2;
-    grid-row: 2;
-  }
-
-  .lotto-numbers {
-    gap: 6px;
-    flex-wrap: nowrap;
-  }
-
-  .lotto-ball,
-  .lotto-bonus-ball {
-    width: 38px;
-    height: 38px;
-    font-size: 14px;
-  }
-
   /* 메인 화면보다 크게 보여 주는 모달: 원본에 가까운 크기로 표시하고 세로로 스크롤한다. */
   .lunch-modal-content { max-width: 2004px; }
 }
 
 /* 접은 폴드, 일반 폰: 식단표를 전체 폭으로 위아래로 쌓는다. 펼친 화면은 2열과 나란히 보기를 유지한다. */
 @media (max-width: 640px) {
-  body { padding: 8px 20px 24px; }
+  body { padding: 8px 20px 88px; }
 
-  .container { position: relative; }
-
-  /* 제목 오른쪽에 로또·커피 내기 버튼이 들어가므로 날짜는 제목 아래로 내린다. */
   header {
-    flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
-    padding: 12px 152px 14px 0;
+    padding: 12px 0 14px;
   }
 
-  h1 { font-size: 20px; }
+  h1 {
+    flex: none;
+    font-size: 20px;
+  }
 
-  /* 제목 옆 버튼 때문에 폭이 좁아 방문자 수는 날짜 아래 줄에 둔다. */
+  /* 제목 옆은 폭이 좁아 날짜, 방문자 수, 다음 공휴일을 한 줄씩 둔다. */
   .today-date {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: flex-end;
     gap: 6px;
-    margin-top: 4px;
+    min-width: 0;
+    margin-top: 2px;
     font-size: 13px;
+    text-align: right;
   }
 
   /* 좁은 화면은 날씨 글자를 아이콘으로 대신한다(읽기 프로그램에는 남긴다). */
@@ -1058,32 +1115,6 @@ h1 {
     clip-path: inset(50%);
   }
 
-  /* 식단표 아래까지 스크롤하지 않도록 버튼은 상단에, 결과는 식단표 위에 둔다. */
-  #app {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .quick-actions {
-    position: absolute;
-    top: 7px;
-    right: 0;
-    gap: 6px;
-    margin: 0;
-  }
-
-  .quick-actions .btn {
-    flex: none;
-    min-height: 40px;
-    padding: 8px 14px;
-    font-size: 14px;
-  }
-
-  /* 버튼 두 개가 제목 옆에 들어가도록 로또는 짧은 이름만 보여 준다. */
-  .btn-long { display: none; }
-
-  .side-panels { order: -1; }
-
   #lunchBoard {
     grid-template-columns: 1fr;
     gap: 24px;
@@ -1094,16 +1125,57 @@ h1 {
 
   .loading { aspect-ratio: 5 / 7; }
 
-  /* 좁은 화면에서도 번호 6개가 한 줄에 들어가도록 카드 폭에 맞춘다. */
+  .game-dock {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    transform: none;
+  }
+
+  .game-dock button {
+    flex: 1;
+    padding: 0;
+    font-size: 14px;
+  }
+
+  .game-overlay {
+    align-items: flex-end;
+    padding: 48px 0 0;
+  }
+
+  .game-sheet {
+    max-width: none;
+    min-height: min(70dvh, 100%);
+    border-radius: 22px 22px 0 0;
+  }
+
+  .game-body { padding: 0 14px 22px; }
+
+  .coffee-cards,
+  .coffee-cards:has(> :nth-child(6)) {
+    --card-max: 92px;
+    grid-template-columns: repeat(var(--cols-mobile, 4), minmax(0, var(--card-max)));
+    gap: 10px;
+  }
+
+  .coffee-cards:has(> :nth-child(6)) { --card-max: 76px; }
+
+  .coffee-card.is-safe { font-size: 13px; }
+
+  /* 번호는 3개씩 두 줄, 보너스는 그 아래 */
+  .lotto-box {
+    flex-direction: column;
+    gap: 14px;
+  }
+
   .lotto-numbers {
-    gap: 6px;
-    flex-wrap: nowrap;
+    display: grid;
+    grid-template-columns: repeat(3, auto);
   }
 
   .lotto-ball,
   .lotto-bonus-ball {
-    width: min(42px, calc((100vw - 112px) / 6));
-    height: min(42px, calc((100vw - 112px) / 6));
-    font-size: 14px;
+    width: 66px;
+    height: 66px;
   }
 }

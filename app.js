@@ -253,6 +253,7 @@
       if (!response.ok) throw new Error('HTTP ' + response.status);
       var payload = await response.json();
       if (!payload.ok || payload.date < pageLoadDateKey) throw new Error('오늘 답이 아님');
+      if (payload.date === pageLoadDateKey) showNextHoliday(payload.next);
       // 서버가 더 뒤 날짜면 다시 물어도 이 화면의 날짜 답은 오지 않는다.
       if (!payload.holiday || payload.date !== pageLoadDateKey) return;
       var notice = document.getElementById('dayOffNotice');
@@ -265,6 +266,16 @@
         loadHoliday(Math.min(delay * 2, HOLIDAY_RETRY_MAX_MS));
       }, delay * (0.5 + Math.random()));
     }
+  }
+
+  // 날짜 옆의 '크리스마스 D-8' 표시. 다음 공휴일을 모르면 숨긴 채 둔다.
+  function showNextHoliday(next) {
+    if (!next || !next.name) return;
+    var days = Math.round((Date.parse(next.date + 'T00:00:00Z') - Date.parse(pageLoadDateKey + 'T00:00:00Z')) / 86400000);
+    if (!(days > 0)) return;
+    var label = document.getElementById('nextHoliday');
+    label.textContent = next.name + ' D-' + days;
+    label.hidden = false;
   }
 
   // 3. 점심 메뉴 로직
@@ -811,13 +822,14 @@
   window.addEventListener('popstate', hideLunchModal);
 
   document.addEventListener('keydown', function (event) {
-    var modalOpen = document.getElementById('lunchModal').classList.contains('active');
-    if (event.key === 'Escape' && modalOpen) {
-      closeLunchModal();
-    } else if (event.key === 'Tab' && modalOpen) {
-      // 모달 안의 포커스 가능한 요소(닫기 버튼, 전환 탭) 안에서 순환시킨다.
-      var focusables = Array.from(document.querySelectorAll('#lunchModal button')).filter(function (el) {
-        return el.offsetParent !== null;
+    var modal = document.querySelector('#lunchModal.active, #gameModal.active');
+    if (event.key === 'Escape' && modal) {
+      if (modal.id === 'gameModal') closeGameModal();
+      else closeLunchModal();
+    } else if (event.key === 'Tab' && modal) {
+      // 열린 창 안의 포커스 가능한 요소 안에서 순환시킨다.
+      var focusables = Array.from(modal.querySelectorAll('button, input')).filter(function (el) {
+        return !el.disabled && el.offsetParent !== null;
       });
       if (!focusables.length) return;
       var currentIndex = focusables.indexOf(document.activeElement);
@@ -832,33 +844,55 @@
     }
   });
 
-  // 4. 로또 & 사이드 패널 공통 제어
-  var lastLottoText = '';
+  // 4. 놀이 창: 아래 버튼 줄에서 고른 놀이 하나만 띄운다.
+  // 닫을 때 숨기기만 하므로, 다시 열면 하던 판이 그대로 남아 있다.
+  var gameModalHistoryPushed = false;
+  var gameModalOpener = null;
 
-  function syncQuickActionButtons() {
-    var lottoOpen = !document.getElementById('lottoResult').hidden;
-    var coffeeOpen = !document.getElementById('coffeeGame').hidden;
-    var lottoBtn = document.getElementById('lottoToggleBtn');
-    var coffeeBtn = document.getElementById('coffeeToggleBtn');
-    lottoBtn.classList.toggle('is-active', lottoOpen);
-    lottoBtn.setAttribute('aria-expanded', String(lottoOpen));
-    coffeeBtn.classList.toggle('is-active', coffeeOpen);
-    coffeeBtn.setAttribute('aria-expanded', String(coffeeOpen));
+  function showGameModal(opener) {
+    var modal = document.getElementById('gameModal');
+    var name = opener.getAttribute('data-game');
+    gameModalOpener = opener;
+    modal.querySelectorAll('[data-game-panel]').forEach(function (panel) {
+      var selected = panel.getAttribute('data-game-panel') === name;
+      panel.hidden = !selected;
+      if (selected) modal.setAttribute('aria-labelledby', panel.getAttribute('aria-labelledby'));
+    });
+    modal.classList.add('active');
+    document.body.classList.add('modal-open');
+    modal.querySelector('.game-body').scrollTop = 0;
+
+    // 식단표 크게 보기와 같이, 뒤로가기가 창 닫기로 동작하도록 기록을 하나 쌓는다.
+    if (!gameModalHistoryPushed) {
+      history.pushState({ gameModal: true }, '');
+      gameModalHistoryPushed = true;
+    }
+    modal.querySelector('.game-close').focus();
   }
 
-  function closeSidePanels() {
-    document.getElementById('lottoResult').hidden = true;
-    document.getElementById('coffeeGame').hidden = true;
-    syncQuickActionButtons();
+  function hideGameModal() {
+    var modal = document.getElementById('gameModal');
+    gameModalHistoryPushed = false;
+    if (!modal.classList.contains('active')) return;
+    modal.classList.remove('active');
+    document.body.classList.remove('modal-open');
+    if (gameModalOpener) gameModalOpener.focus();
   }
 
-  function toggleLotto() {
-    if (!document.getElementById('lottoResult').hidden) {
-      closeSidePanels();
+  function closeGameModal() {
+    if (gameModalHistoryPushed) {
+      // popstate에서 실제로 닫는다. 연속 탭으로 페이지를 벗어나지 않도록 먼저 해제한다.
+      gameModalHistoryPushed = false;
+      history.back();
       return;
     }
-    generateLotto();
+    hideGameModal();
   }
+
+  window.addEventListener('popstate', hideGameModal);
+
+  // 4-1. 로또
+  var lastLottoText = '';
 
   function generateLotto() {
     var nums = [];
@@ -885,11 +919,9 @@
     document.getElementById('lottoBonus').className = 'lotto-bonus-ball ' + ballColor(bonus);
     document.getElementById('lottoBonus').textContent = bonus;
     var copyBtn = document.getElementById('lottoCopyBtn');
-    if (copyBtn) copyBtn.textContent = '번호 복사';
-    document.getElementById('coffeeGame').hidden = true;
-    document.getElementById('lottoResult').hidden = false;
-    syncQuickActionButtons();
-    document.getElementById('lottoResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    copyBtn.textContent = '번호 복사';
+    copyBtn.hidden = false;
+    document.getElementById('lottoRerollBtn').textContent = '다시 뽑기';
   }
 
   async function copyLotto() {
@@ -925,22 +957,6 @@
     });
   }
 
-  function toggleCoffee() {
-    if (!document.getElementById('coffeeGame').hidden) {
-      closeSidePanels();
-      return;
-    }
-    // ✕나 로또로 패널만 숨긴 진행 중인 판은 이어서 보여 준다. 새 판은 '다시 섞기'로만 만든다.
-    if (coffeeStarted && !coffeeDone) {
-      document.getElementById('lottoResult').hidden = true;
-      document.getElementById('coffeeGame').hidden = false;
-      syncQuickActionButtons();
-      document.getElementById('coffeeGame').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      return;
-    }
-    startCoffee();
-  }
-
   function startCoffee() {
     coffeeLoser = Math.floor(Math.random() * coffeeCount);
     coffeeDone = false;
@@ -954,12 +970,12 @@
     for (var i = 0; i < coffeeCount; i++) {
       cards += '<button type="button" class="coffee-card" data-card-index="' + i + '" aria-label="카드 ' + (i + 1) + '">?</button>';
     }
-    document.getElementById('coffeeCards').innerHTML = cards;
+    var grid = document.getElementById('coffeeCards');
+    grid.innerHTML = cards;
+    // 5명까지는 한 줄. 6명부터 PC는 두 줄, 휴대폰은 한 줄에 4장.
+    grid.style.setProperty('--cols', coffeeCount <= 5 ? coffeeCount : Math.ceil(coffeeCount / 2));
+    grid.style.setProperty('--cols-mobile', coffeeCount <= 5 ? coffeeCount : 4);
     document.getElementById('coffeeStatus').textContent = '한 명씩 카드를 고르세요';
-    document.getElementById('lottoResult').hidden = true;
-    document.getElementById('coffeeGame').hidden = false;
-    syncQuickActionButtons();
-    document.getElementById('coffeeGame').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function changeCoffeeCount(delta) {
@@ -1155,48 +1171,7 @@
     }
   }
 
-  // 8. 화면 탭: 기본 탭(식당)은 HTML에 적혀 있다.
-  // 안내·푸터의 hidden은 메뉴·공휴일 코드가 쓰므로 건드리지 않고, data-tab을 보고 CSS로만 가린다.
-  var MAIN_TABS = [
-    { name: 'lunch', tabId: 'lunchTab', panelId: 'lunchBoard' },
-    { name: 'rest', tabId: 'restTab', panelId: 'restPanel' }
-  ];
-
-  function selectMainTab(name) {
-    MAIN_TABS.forEach(function (item) {
-      var selected = item.name === name;
-      var tab = document.getElementById(item.tabId);
-      tab.setAttribute('aria-selected', String(selected));
-      tab.setAttribute('tabindex', selected ? '0' : '-1');
-      document.getElementById(item.panelId).hidden = !selected;
-    });
-    document.getElementById('container').setAttribute('data-tab', name);
-  }
-
-  function onMainTabClick(event) {
-    var tab = event.target.closest('[data-main-tab]');
-    if (tab) selectMainTab(tab.getAttribute('data-main-tab'));
-  }
-
-  // 탭 사이는 좌우 화살표와 Home·End로 옮기고, Tab 키는 선택된 탭에서 내용으로 빠져나간다.
-  function onMainTabKeydown(event) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    var tab = event.target.closest('[data-main-tab]');
-    if (!tab) return;
-    var index = MAIN_TABS.findIndex(function (item) { return item.name === tab.getAttribute('data-main-tab'); });
-    var count = MAIN_TABS.length;
-    var next;
-    if (event.key === 'ArrowRight') next = (index + 1) % count;
-    else if (event.key === 'ArrowLeft') next = (index + count - 1) % count;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = count - 1;
-    else return;
-    event.preventDefault();
-    selectMainTab(MAIN_TABS[next].name);
-    document.getElementById(MAIN_TABS[next].tabId).focus();
-  }
-
-  // 9. 숫자야구: 서로 다른 숫자 3개를 정해진 횟수 안에 맞힌다. 정답은 첫 공을 던질 때 정한다.
+  // 8. 숫자야구: 서로 다른 숫자 3개를 정해진 횟수 안에 맞힌다. 정답은 첫 공을 던질 때 정한다.
   var BASEBALL_MAX_TRIES = 9;
   var baseballSecret = '';
   var baseballGuesses = [];
@@ -1226,6 +1201,25 @@
     return parts.length ? parts.join(' ') : '아웃';
   }
 
+  // 기록 9칸은 던지기 전부터 그려 두어, 던질 때마다 화면이 밀리지 않게 한다.
+  function renderBaseballHistory() {
+    var html = '';
+    for (var i = 0; i < BASEBALL_MAX_TRIES; i++) {
+      var guess = baseballGuesses[i];
+      if (!guess) {
+        html += '<li><span aria-hidden="true">' + (i + 1) + '</span></li>';
+        continue;
+      }
+      var result = judgeBaseball(baseballSecret, guess);
+      var parts = [];
+      if (result.strikes) parts.push(result.strikes + 'S');
+      if (result.balls) parts.push(result.balls + 'B');
+      // 입력값은 던질 때 숫자 3자리로 확인했다.
+      html += '<li class="' + (result.strikes === 3 ? 'is-hit' : 'is-used') + '"><b>' + guess + '</b><span>' + (parts.join(' ') || '아웃') + '</span></li>';
+    }
+    document.getElementById('baseballHistory').innerHTML = html;
+  }
+
   function baseballInputError(guess) {
     if (!/^[0-9]{3}$/.test(guess)) return '숫자 3자리를 입력해 주세요';
     if (guess[0] === guess[1] || guess[0] === guess[2] || guess[1] === guess[2]) return '서로 다른 숫자 3개를 입력해 주세요';
@@ -1250,8 +1244,7 @@
     baseballGuesses.push(guess);
     var result = judgeBaseball(baseballSecret, guess);
     var text = formatBaseballResult(result);
-    // 입력값은 위에서 숫자 3자리로 확인했다.
-    document.getElementById('baseballHistory').innerHTML += '<li><b>' + guess + '</b><span>' + text + '</span></li>';
+    renderBaseballHistory();
     input.value = '';
     var left = BASEBALL_MAX_TRIES - baseballGuesses.length;
     if (result.strikes === 3) status.textContent = '정답! ' + baseballGuesses.length + '번 만에 맞혔습니다';
@@ -1276,19 +1269,23 @@
     input.disabled = false;
     input.value = '';
     document.getElementById('baseballSubmitBtn').disabled = false;
-    document.getElementById('baseballHistory').innerHTML = '';
+    renderBaseballHistory();
     document.getElementById('baseballStatus').textContent = BASEBALL_MAX_TRIES + '번 남았습니다';
     input.focus();
   }
 
-  // 10. UI 이벤트 바인딩 (인라인 onclick 없이 이벤트 위임으로 처리)
-  document.getElementById('mainTabs').addEventListener('click', onMainTabClick);
-  document.getElementById('mainTabs').addEventListener('keydown', onMainTabKeydown);
+  // 9. UI 이벤트 바인딩 (인라인 onclick 없이 이벤트 위임으로 처리)
+  document.getElementById('gameDock').addEventListener('click', function (event) {
+    var btn = event.target.closest('[data-game]');
+    if (btn) showGameModal(btn);
+  });
+  document.getElementById('gameModal').addEventListener('click', function (event) {
+    // 창 바깥(어두운 부분)이나 ✕를 눌렀을 때만 닫는다.
+    if (event.target === event.currentTarget || event.target.closest('.game-close')) closeGameModal();
+  });
   document.getElementById('baseballForm').addEventListener('submit', submitBaseball);
   document.getElementById('baseballResetBtn').addEventListener('click', resetBaseball);
   document.getElementById('weatherLine').addEventListener('click', toggleWeatherExtra);
-  document.getElementById('lottoToggleBtn').addEventListener('click', toggleLotto);
-  document.getElementById('coffeeToggleBtn').addEventListener('click', toggleCoffee);
   document.getElementById('lottoCopyBtn').addEventListener('click', copyLotto);
   document.getElementById('lottoRerollBtn').addEventListener('click', generateLotto);
   document.getElementById('coffeeDec').addEventListener('click', function () { changeCoffeeCount(-1); });
@@ -1296,10 +1293,6 @@
   document.getElementById('coffeeShuffleBtn').addEventListener('click', startCoffee);
   document.getElementById('coffeeCopyBtn').addEventListener('click', copyCoffeeResult);
   document.getElementById('manualRefreshBtn').addEventListener('click', manualRefresh);
-
-  document.querySelectorAll('[data-close-panel]').forEach(function (btn) {
-    btn.addEventListener('click', closeSidePanels);
-  });
 
   document.getElementById('coffeeCards').addEventListener('click', function (event) {
     var card = event.target.closest('.coffee-card');
@@ -1334,7 +1327,7 @@
     if (!event.target.closest('img, .lunch-name, .lunch-modal-tab')) closeLunchModal();
   });
 
-  // 11. 초기화
+  // 10. 초기화
   // 자정 새로고침으로 붙은 ?refresh= 쿼리는 주소창에 남기지 않는다.
   if (window.location.search.indexOf('refresh=') !== -1) {
     try { history.replaceState(null, '', window.location.pathname); } catch (error) {}
@@ -1342,6 +1335,8 @@
   // 7월 코드로 아직 떠 있는 옛 화면은 깨어날 때 이 값이 오늘 날짜가 아니면 새로고침한다.
   // 그 화면이 "오늘 이미 확인함"으로 속지 않도록 열 때마다 오늘이 아닌 값으로 덮어 둔다.
   try { localStorage.setItem('lunch-last-visit-date', 'reload'); } catch (error) {}
+  startCoffee();
+  renderBaseballHistory();
   loadVisits();
   loadHoliday();
   loadWeather();
