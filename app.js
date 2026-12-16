@@ -339,12 +339,16 @@
       var items = (await response.json()).items || [];
       if (!items.length) throw new Error('empty menu');
       var failed = hasLunchError(items);
-      // 잘 보이던 식단표는 일시적인 오류로 덮지 않는다. 이미 오류 카드가 보이는 중이면 받은 만큼은 반영한다.
-      if (!failed || hasLunchError(lunchItems)) {
-        // 크게 보는 중에는 바꾸지 않고, 닫을 때 반영한다.
-        if (isLunchModalOpen()) pendingLunchItems = items;
-        else applyRefreshedLunchItems(items);
-      }
+      // 식당별로 반영한다. 오류로 온 식당은 잘 보이던 식단표가 있으면 그대로 두고, 없으면 오류 카드를 보여 준다.
+      // 반영을 미뤄 둔 응답이 있으면 그것이 가장 최근에 받은 식단표다.
+      var latest = pendingLunchItems || lunchItems;
+      var merged = items.map(function (item) {
+        if (!item.error) return item;
+        return latest.find(function (kept) { return kept.id === item.id && !kept.error; }) || item;
+      });
+      // 크게 보는 중에는 바꾸지 않고, 닫을 때 반영한다.
+      if (isLunchModalOpen()) pendingLunchItems = merged;
+      else applyRefreshedLunchItems(merged);
       if (failed) throw new Error('menu error');
       markLunchChecked();
       noteRefreshSuccess();

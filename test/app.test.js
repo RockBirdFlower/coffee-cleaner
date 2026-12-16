@@ -265,7 +265,7 @@ async function openPage({ ok = true, onLine = true } = {}) {
   const timers = new Map();
   const elements = {};
   const listeners = {};
-  const net = { ok, lunchRequests: 0, checkRequests: 0, reloads: 0 };
+  const net = { ok, items: [{ id: "a", name: "A", imageUrl: "a.jpg" }], lunchRequests: 0, checkRequests: 0, reloads: 0 };
   const element = () => ({
     listeners: {},
     hidden: true,
@@ -315,7 +315,7 @@ async function openPage({ ok = true, onLine = true } = {}) {
       if (url !== "/api/lunch") throw new Error("offline");
       net.lunchRequests += 1;
       if (!net.ok || !navigator.onLine) return { ok: false, status: 502 };
-      return { ok: true, json: async () => ({ items: [{ id: "a", name: "A", imageUrl: "a.jpg" }] }) };
+      return { ok: true, json: async () => ({ items: net.items }) };
     },
   });
 
@@ -429,6 +429,99 @@ test("실패한 뒤 오래 숨겨 둔 화면에 돌아와 또 실패해도 곧�
   assert.equal(page.asking(), false);
   await page.wait(61);
   assert.equal(page.asking(), true);
+});
+
+// 화면에 shown이 보이는 상태에서 메뉴를 다시 받는다. 사진 주소(오류 카드는 "오류")로 결과를 본다.
+function openLunchRefresh(shown) {
+  let response;
+  let modalOpen = false;
+  const classList = { contains: () => modalOpen, remove() { modalOpen = false; } };
+  const context = {
+    document: {
+      body: { classList },
+      getElementById: () => ({ classList, innerHTML: "" }),
+    },
+    lunchItems: shown,
+    lunchFetching: false,
+    lastLunchFetchAt: 0,
+    pendingLunchItems: null,
+    lunchModalHistoryPushed: false,
+    lunchModalOpener: null,
+    fetchWithTimeout: async () => ({ ok: true, json: async () => ({ items: response }) }),
+    renderLunchBoard: (items) => { context.lunchItems = items; },
+    markLunchChecked() {},
+    noteRefreshSuccess() {},
+    noteRefreshFailure() {},
+    updateStaleNotice() {},
+  };
+  vm.runInNewContext([
+    "isLunchModalOpen", "hasLunchError", "getLunchSignature", "applyRefreshedLunchItems", "refreshLunchMenus", "hideLunchModal",
+  ].map(extractFunction).join("\n"), context);
+  return {
+    async receive(items) {
+      response = items;
+      await context.refreshLunchMenus(0);
+    },
+    openModal() { modalOpen = true; },
+    closeModal() { context.hideLunchModal(); },
+    shown: () => context.lunchItems.map((item) => `${item.id}=${item.error ? "오류" : item.imageUrl}`),
+  };
+}
+
+const menu = (id, imageUrl) => ({ id, imageUrl });
+const menuError = (id) => ({ id, error: true });
+
+test("한 식당 조회가 실패해도 정상으로 온 다른 식당의 새 식단표는 반영한다", async () => {
+  const page = openLunchRefresh([menu("a", "지난주"), menu("b", "지난주")]);
+  for (let i = 0; i < 3; i += 1) {
+    await page.receive([menu("a", "이번주"), menuError("b")]);
+    assert.deepEqual(page.shown(), ["a=이번주", "b=지난주"]);
+  }
+});
+
+test("오류 카드였던 식당이 복구될 때 다른 식당이 실패하면, 그 식당의 식단표는 그대로 둔다", async () => {
+  const page = openLunchRefresh([menuError("a"), menu("b", "지난주")]);
+  await page.receive([menu("a", "이번주"), menuError("b")]);
+  assert.deepEqual(page.shown(), ["a=이번주", "b=지난주"]);
+});
+
+test("보이는 식단표가 없는 식당은 오류로 오면 오류 카드를 보여 준다", async () => {
+  const page = openLunchRefresh([{ name: "점심 메뉴", error: true }]);
+  await page.receive([menu("a", "이번주"), menuError("b")]);
+  assert.deepEqual(page.shown(), ["a=이번주", "b=오류"]);
+});
+
+test("크게 보는 중에 받은 새 식단표는 이어서 그 식당이 오류로 와도 닫을 때 반영한다", async () => {
+  const page = openLunchRefresh([menu("a", "지난주"), menu("b", "지난주")]);
+  page.openModal();
+  await page.receive([menu("a", "이번주"), menu("b", "지난주")]);
+  await page.receive([menuError("a"), menu("b", "이번주")]);
+  assert.deepEqual(page.shown(), ["a=지난주", "b=지난주"]);
+
+  page.closeModal();
+  assert.deepEqual(page.shown(), ["a=이번주", "b=이번주"]);
+});
+
+test("일부 식당만 실패하는 동안에는 메뉴 확인 시각을 갱신하지 않고 자동 재시도를 계속한다", async () => {
+  const page = await openPage();
+  const checkedAt = page.element("checkedAt");
+  checkedAt.textContent = "이전 확인";
+  page.net.items = [{ id: "a", name: "A", imageUrl: "new.jpg" }, { id: "b", name: "B", error: true }];
+  page.jump(61);
+  await page.emit("focus");
+  assert.equal(page.net.lunchRequests, 2);
+  assert.match(page.element("lunchBoard").innerHTML, /new\.jpg/);
+  assert.equal(checkedAt.textContent, "이전 확인");
+
+  await page.wait(6);
+  assert.equal(page.net.lunchRequests, 3);
+  await page.wait(10);
+  assert.equal(page.net.lunchRequests, 4);
+  assert.equal(checkedAt.textContent, "이전 확인");
+
+  page.net.items = [{ id: "a", name: "A", imageUrl: "new.jpg" }, { id: "b", name: "B", imageUrl: "b.jpg" }];
+  await page.wait(20);
+  assert.notEqual(checkedAt.textContent, "이전 확인");
 });
 
 // 새로고침 버튼과 오류 카드의 '다시 시도' 버튼
