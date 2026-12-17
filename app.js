@@ -248,12 +248,21 @@
 
   async function loadHoliday(retryDelayMs) {
     var delay = retryDelayMs || RETRY_DELAY_MS;
+    function retry() {
+      setTimeout(function () {
+        loadHoliday(Math.min(delay * 2, HOLIDAY_RETRY_MAX_MS));
+      }, delay * (0.5 + Math.random()));
+    }
     try {
       var response = await fetchWithTimeout('/api/holiday');
       if (!response.ok) throw new Error('HTTP ' + response.status);
       var payload = await response.json();
       if (!payload.ok || payload.date < pageLoadDateKey) throw new Error('오늘 답이 아님');
-      if (payload.date === pageLoadDateKey) showNextHoliday(payload.next);
+      if (payload.date === pageLoadDateKey) {
+        showNextHoliday(payload.next);
+        // 서버가 내년 목록을 못 받아 다음 공휴일을 모르면 받을 때까지 다시 묻는다. 오늘 안내는 아래에서 바로 띄운다.
+        if (payload.nextUnknown) retry();
+      }
       // 서버가 더 뒤 날짜면 다시 물어도 이 화면의 날짜 답은 오지 않는다.
       if (!payload.holiday || payload.date !== pageLoadDateKey) return;
       var notice = document.getElementById('dayOffNotice');
@@ -262,9 +271,7 @@
       weekdayChip.classList.add('is-red');
     } catch (error) {
       // 부가 안내라서 실패는 알리지 않고 조용히 다시 시도한다.
-      setTimeout(function () {
-        loadHoliday(Math.min(delay * 2, HOLIDAY_RETRY_MAX_MS));
-      }, delay * (0.5 + Math.random()));
+      retry();
     }
   }
 
