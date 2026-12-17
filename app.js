@@ -1279,9 +1279,23 @@
     var btn = event.target.closest('[data-game]');
     if (btn) showGameModal(btn);
   });
-  document.getElementById('gameModal').addEventListener('click', function (event) {
+  // 누른 곳과 뗀 곳이 다르면 click 의 target 이 공통 조상인 창 바깥 요소가 되므로, 둘 다 바깥이었는지 따로 본다.
+  var gameModalPressedOutside = false;
+  var gameModalReleasedOutside = false;
+  var gameModal = document.getElementById('gameModal');
+  gameModal.addEventListener('pointerdown', function (event) {
+    gameModalPressedOutside = event.target === event.currentTarget;
+    gameModalReleasedOutside = false;
+  });
+  gameModal.addEventListener('pointerup', function (event) {
+    gameModalReleasedOutside = event.target === event.currentTarget;
+  });
+  gameModal.addEventListener('click', function (event) {
+    var clickedOutside = event.target === event.currentTarget && gameModalPressedOutside && gameModalReleasedOutside;
+    gameModalPressedOutside = false;
+    gameModalReleasedOutside = false;
     // 창 바깥(어두운 부분)이나 ✕를 눌렀을 때만 닫는다.
-    if (event.target === event.currentTarget || event.target.closest('.game-close')) closeGameModal();
+    if (clickedOutside || event.target.closest('.game-close')) closeGameModal();
   });
   document.getElementById('baseballForm').addEventListener('submit', submitBaseball);
   document.getElementById('baseballResetBtn').addEventListener('click', resetBaseball);

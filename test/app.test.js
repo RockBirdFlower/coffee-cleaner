@@ -677,6 +677,7 @@ test("놀이 창을 닫았다 다시 열어도 안의 내용을 다시 만들지
 test("놀이 버튼, 창 바깥, ✕에 처리기가 걸려 있다", async () => {
   const page = await openPage();
   const modal = page.element("gameModal");
+  modal.closest = () => null;
   let hidden = 0;
   modal.classList.contains = () => { hidden += 1; return false; };
 
@@ -686,8 +687,16 @@ test("놀이 버튼, 창 바깥, ✕에 처리기가 걸려 있다", async () =>
   assert.equal(hidden, 0, "창 안쪽");
   press({ closest: (selector) => (selector === ".game-close" ? {} : null) });
   assert.equal(hidden, 1, "✕");
-  press(modal);
+  const at = (type, target) => modal.listeners[type]({ target, currentTarget: modal });
+  const inside = {};
+  at("pointerdown", inside); at("pointerup", modal); press(modal);
+  assert.equal(hidden, 1, "안에서 누르고 밖에서 뗌");
+  at("pointerdown", modal); at("pointerup", inside); press(modal);
+  assert.equal(hidden, 1, "밖에서 누르고 안에서 뗌");
+  at("pointerdown", modal); at("pointerup", modal); press(modal);
   assert.equal(hidden, 2, "창 바깥");
+  press(modal);
+  assert.equal(hidden, 2, "클릭 뒤 상태 초기화");
 });
 
 test("Esc는 열린 놀이 창을 닫는다", async () => {
