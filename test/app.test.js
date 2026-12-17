@@ -34,35 +34,6 @@ test("모달을 닫으면 안의 사진을 비운 뒤에 안내를 다시 판단
   assert.deepEqual(seenByNotice, [""]);
 });
 
-// 커피 패널이 숨은 상태에서 '커피 내기'를 눌렀을 때 toggleCoffee()가 하는 일을 기록한다.
-function reopenCoffee(coffeeStarted, coffeeDone) {
-  const seen = { newGames: 0, synced: 0, scrolled: 0 };
-  const lotto = { hidden: false };
-  const coffee = { hidden: true, scrollIntoView: () => { seen.scrolled += 1; } };
-  const context = {
-    document: { getElementById: (id) => (id === "lottoResult" ? lotto : coffee) },
-    coffeeStarted,
-    coffeeDone,
-    closeSidePanels: () => assert.fail("숨은 패널을 닫으면 안 됨"),
-    startCoffee: () => { seen.newGames += 1; },
-    syncQuickActionButtons: () => { seen.synced += 1; },
-  };
-
-  vm.runInNewContext(`${extractFunction("toggleCoffee")}\ntoggleCoffee();`, context);
-  return { ...seen, lottoHidden: lotto.hidden, coffeeHidden: coffee.hidden };
-}
-
-test("진행 중인 커피 내기를 다시 열면 새로 섞지 않고 이어서 보여 준다", () => {
-  assert.deepEqual(reopenCoffee(true, false), {
-    newGames: 0, synced: 1, scrolled: 1, lottoHidden: true, coffeeHidden: false,
-  });
-});
-
-test("시작 전이거나 끝난 커피 내기를 다시 열면 새 판을 만든다", () => {
-  assert.equal(reopenCoffee(false, false).newGames, 1);
-  assert.equal(reopenCoffee(true, true).newGames, 1);
-});
-
 // 방문자 수 응답을 [날짜, 숫자] 순서대로 받았을 때 매번 화면에 보이는 숫자(숨겼으면 null)를 모은다.
 async function visitTexts(responses) {
   const label = { hidden: true, innerHTML: "" };
@@ -206,6 +177,7 @@ test("기기 시계가 뒤로 가면 배지 없이 기준을 다시 잡는다", 
 // 응답은 [날짜, 공휴일 이름]이고, Error는 요청 실패, 숫자는 그 상태 코드의 실패다.
 async function holidayRun(responses) {
   const notice = { hidden: true, textContent: "" };
+  const nexts = [];
   const delays = [];
   let retry = null;
   let requests = 0;
@@ -215,6 +187,7 @@ async function holidayRun(responses) {
     HOLIDAY_RETRY_MAX_MS: 900000,
     Math: { min: Math.min, random: () => 0.5 },
     document: { getElementById: () => notice },
+    showNextHoliday: (next) => nexts.push(next),
     weekdayChip: { classList: { add() {} } },
     setTimeout: (fn, delay) => { retry = fn; delays.push(delay); },
     fetchWithTimeout: async () => {
@@ -272,6 +245,7 @@ async function openPage({ ok = true, onLine = true } = {}) {
     textContent: "",
     innerHTML: "",
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    style: { setProperty() {} },
     addEventListener(type, fn) { this.listeners[type] = fn; },
     setAttribute() {},
   });
@@ -570,83 +544,198 @@ test("연결이 끊긴 채 날짜가 바뀐 화면에 돌아오면 실패로 세
   assert.equal(page.net.reloads, 1);
 });
 
-// 화면 탭과 숫자야구
+// 다음 공휴일 표시
+function nextHolidayText(next, today = "2026-12-17") {
+  const label = { hidden: true, textContent: "" };
+  const context = { pageLoadDateKey: today, document: { getElementById: () => label } };
+  vm.runInNewContext(extractFunction("showNextHoliday"), context);
+  context.showNextHoliday(next);
+  return label.hidden ? null : label.textContent;
+}
+
+test("다음 공휴일은 이름과 남은 날로 보여 주고, 해를 넘겨도 센다", () => {
+  assert.equal(nextHolidayText({ date: "2026-12-25", name: "크리스마스" }), "크리스마스 D-8");
+  assert.equal(nextHolidayText({ date: "2027-01-01", name: "새해" }, "2026-12-26"), "새해 D-6");
+});
+
+test("다음 공휴일을 모르거나 날짜가 맞지 않으면 표시를 숨긴 채 둔다", () => {
+  for (const next of [null, undefined, {}, { date: "이상함", name: "?" }, { date: "2026-12-17", name: "오늘" }]) {
+    assert.equal(nextHolidayText(next), null, JSON.stringify(next));
+  }
+});
+
+test("이 화면의 날짜와 같은 답에서만 다음 공휴일을 받는다", async () => {
+  for (const [date, expected] of [["2026-06-16", 1], ["2026-06-17", 0]]) {
+    const seen = [];
+    const context = {
+      pageLoadDateKey: "2026-06-16",
+      RETRY_DELAY_MS: 5000,
+      showNextHoliday: (next) => seen.push(next),
+      fetchWithTimeout: async () => ({
+        ok: true,
+        json: async () => ({ ok: true, date, holiday: null, next: { date: "2026-07-17", name: "제헌절" } }),
+      }),
+    };
+    vm.runInNewContext(extractFunction("loadHoliday"), context);
+    await context.loadHoliday();
+    assert.equal(seen.length, expected, date);
+  }
+});
+
+// 놀이 버튼 줄과 놀이 창
 const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-const css = fs.readFileSync(path.join(__dirname, "..", "style.css"), "utf8");
 
-test("처음 화면은 JS 없이도 식당 탭이고, 탭과 패널이 역할과 이름으로 이어져 있다", () => {
-  assert.match(html, /id="container" data-tab="lunch"/);
-  assert.match(html, /id="mainTabs" role="tablist" aria-label="[^"]+"/);
-  assert.match(html, /id="lunchTab" role="tab" data-main-tab="lunch" aria-selected="true" aria-controls="lunchBoard"/);
-  assert.match(html, /id="restTab" role="tab" data-main-tab="rest" aria-selected="false" aria-controls="restPanel" tabindex="-1"/);
-  assert.match(html, /id="lunchBoard" role="tabpanel" aria-labelledby="lunchTab"><\/div>/);
-  assert.match(html, /id="restPanel" role="tabpanel" aria-labelledby="restTab" hidden/);
-  // 탭 바는 모바일에서 order: -1인 로또·커피 패널보다 위에 있도록 #app 밖에 둔다.
-  assert.ok(html.indexOf('id="mainTabs"') < html.indexOf('<div id="app">'));
-});
-
-test("탭 패널은 hidden으로 실제로 숨고, PC에서는 같은 자리를 쓴다", () => {
-  assert.match(css, /\.actions\[hidden\] \{ display: none; \}/);
-  assert.match(css, /\.rest-panel\[hidden\] \{ display: none; \}/);
-  assert.match(css, /#lunchBoard,\s*#restPanel \{\s*grid-column: 1;\s*grid-row: 1 \/ span 2;/);
-  assert.match(css, /\.container\[data-tab="rest"\] :is\(#dayOffNotice, #staleNotice, #checkedFooter\) \{ display: none; \}/);
-});
-
-const tabTarget = (name) => ({ closest: () => ({ getAttribute: () => name }) });
-
-test("탭을 누르면 패널과 선택 상태가 바뀌고, 안내·푸터의 hidden은 건드리지 않는다", async () => {
-  const page = await openPage();
-  const attrs = {};
-  for (const id of ["container", "lunchTab", "restTab"]) {
-    attrs[id] = {};
-    page.element(id).setAttribute = (name, value) => { attrs[id][name] = value; };
-  }
-
-  for (const noticeHidden of [true, false]) {
-    for (const name of ["rest", "lunch"]) {
-      for (const id of ["dayOffNotice", "staleNotice", "checkedFooter"]) page.element(id).hidden = noticeHidden;
-      await page.click("mainTabs", tabTarget(name));
-
-      const rest = name === "rest";
-      assert.equal(page.element("restPanel").hidden, !rest);
-      assert.equal(page.element("lunchBoard").hidden, rest);
-      assert.equal(attrs.container["data-tab"], name);
-      assert.deepEqual(attrs.restTab, { "aria-selected": String(rest), tabindex: rest ? "0" : "-1" });
-      assert.deepEqual(attrs.lunchTab, { "aria-selected": String(!rest), tabindex: rest ? "-1" : "0" });
-      for (const id of ["dayOffNotice", "staleNotice", "checkedFooter"]) {
-        assert.equal(page.element(id).hidden, noticeHidden, id);
-      }
-    }
+test("탭 없이 메뉴판이 늘 보이고, 놀이 버튼 세 개와 놀이별 창 내용이 있다", () => {
+  assert.doesNotMatch(html, /role="tab|data-tab|mainTabs|restPanel/);
+  assert.match(html, /<div class="actions" id="lunchBoard"><\/div>/);
+  assert.match(html, /id="gameModal" role="dialog" aria-modal="true"/);
+  for (const name of ["coffee", "baseball", "lotto"]) {
+    assert.match(html, new RegExp(`<button type="button" data-game="${name}"`));
+    assert.match(html, new RegExp(`data-game-panel="${name}" aria-labelledby="\\w+" hidden`));
   }
 });
 
-test("탭 바 바깥 여백을 누르면 아무것도 바뀌지 않는다", async () => {
-  const page = await openPage();
-  page.element("restPanel").hidden = true;
-  await page.click("mainTabs", { closest: () => null });
-  assert.equal(page.element("restPanel").hidden, true);
-});
-
-test("탭은 좌우 화살표와 Home·End로 옮기며 포커스가 따라가고, 다른 키와 조합키는 두고 본다", async () => {
-  const page = await openPage();
-  let focused = null;
-  for (const id of ["lunchTab", "restTab"]) page.element(id).focus = () => { focused = id; };
-  const press = (from, key, extra = {}) => {
-    focused = null;
-    let prevented = false;
-    page.element("mainTabs").listeners.keydown({
-      key, ...extra, target: tabTarget(from), preventDefault: () => { prevented = true; },
-    });
-    return [focused, prevented];
+function openGameModalPage() {
+  const seen = { pushed: 0, backs: 0, focused: null, label: null };
+  const classes = () => {
+    const set = new Set();
+    return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) };
   };
+  const panels = ["coffee", "baseball", "lotto"].map((name) => ({
+    hidden: true,
+    innerHTML: `${name} 진행 중`,
+    getAttribute: (attr) => (attr === "data-game-panel" ? name : `${name}Title`),
+  }));
+  const body = { classList: classes() };
+  const modal = {
+    classList: classes(),
+    querySelectorAll: () => panels,
+    querySelector: (selector) => (selector === ".game-close" ? { focus: () => { seen.focused = "close"; } } : {}),
+    setAttribute: (name, value) => { if (name === "aria-labelledby") seen.label = value; },
+  };
+  const context = {
+    gameModalHistoryPushed: false,
+    gameModalOpener: null,
+    document: { body, getElementById: () => modal },
+    history: {
+      pushState: () => { seen.pushed += 1; },
+      back: () => { seen.backs += 1; },
+    },
+  };
+  vm.runInNewContext(["showGameModal", "hideGameModal", "closeGameModal"].map(extractFunction).join("\n"), context);
+  return {
+    context, seen, panels, modal, body,
+    open: (name) => context.showGameModal({
+      getAttribute: () => name,
+      focus: () => { seen.focused = name; },
+    }),
+  };
+}
 
-  assert.deepEqual(press("lunch", "ArrowRight"), ["restTab", true]);
-  assert.deepEqual(press("rest", "ArrowRight"), ["lunchTab", true]);
-  assert.deepEqual(press("lunch", "ArrowLeft"), ["restTab", true]);
-  assert.deepEqual(press("rest", "Home"), ["lunchTab", true]);
-  assert.deepEqual(press("lunch", "End"), ["restTab", true]);
-  assert.deepEqual(press("rest", "Tab"), [null, false]);
-  assert.deepEqual(press("rest", "ArrowLeft", { altKey: true }), [null, false]);
+test("놀이 버튼을 누르면 그 놀이 하나만 창으로 뜨고, 뒤 화면 스크롤을 막는다", () => {
+  const page = openGameModalPage();
+  page.open("baseball");
+  assert.deepEqual(page.panels.map((panel) => panel.hidden), [true, false, true]);
+  assert.equal(page.seen.label, "baseballTitle");
+  assert.equal(page.modal.classList.contains("active"), true);
+  assert.equal(page.body.classList.contains("modal-open"), true);
+  assert.equal(page.seen.focused, "close");
+  assert.equal(page.seen.pushed, 1);
+});
+
+test("놀이 창 닫기는 쌓아 둔 기록을 되돌리고, popstate에서 닫으며 눌렀던 버튼으로 초점을 돌린다", () => {
+  const page = openGameModalPage();
+  page.open("lotto");
+  page.context.closeGameModal();
+  assert.equal(page.seen.backs, 1);
+  assert.equal(page.modal.classList.contains("active"), true);
+
+  page.context.hideGameModal();
+  assert.equal(page.modal.classList.contains("active"), false);
+  assert.equal(page.body.classList.contains("modal-open"), false);
+  assert.equal(page.seen.focused, "lotto");
+});
+
+test("놀이 창이 닫혀 있을 때의 popstate는 초점을 옮기지 않는다", () => {
+  const page = openGameModalPage();
+  page.open("coffee");
+  page.context.hideGameModal();
+  page.seen.focused = null;
+  page.context.hideGameModal();
+  assert.equal(page.seen.focused, null);
+});
+
+test("놀이 창을 닫았다 다시 열어도 안의 내용을 다시 만들지 않는다", () => {
+  const page = openGameModalPage();
+  for (const name of ["coffee", "baseball", "lotto", "coffee"]) {
+    page.open(name);
+    page.context.hideGameModal();
+  }
+  assert.deepEqual(page.panels.map((panel) => panel.innerHTML), ["coffee 진행 중", "baseball 진행 중", "lotto 진행 중"]);
+});
+
+test("놀이 버튼, 창 바깥, ✕에 처리기가 걸려 있다", async () => {
+  const page = await openPage();
+  const modal = page.element("gameModal");
+  let hidden = 0;
+  modal.classList.contains = () => { hidden += 1; return false; };
+
+  await page.click("gameDock", { closest: () => null });
+  const press = (target) => modal.listeners.click({ target, currentTarget: modal });
+  press({ closest: () => null });
+  assert.equal(hidden, 0, "창 안쪽");
+  press({ closest: (selector) => (selector === ".game-close" ? {} : null) });
+  assert.equal(hidden, 1, "✕");
+  press(modal);
+  assert.equal(hidden, 2, "창 바깥");
+});
+
+test("Esc는 열린 놀이 창을 닫는다", async () => {
+  for (const [id, expected] of [["gameModal", ["game"]], ["lunchModal", ["lunch"]]]) {
+    let handler;
+    const closed = [];
+    const context = {
+      document: {
+        addEventListener: (type, fn) => { handler = fn; },
+        querySelector: () => ({ id }),
+      },
+      closeGameModal: () => closed.push("game"),
+      closeLunchModal: () => closed.push("lunch"),
+    };
+    const listener = source.match(/^  document\.addEventListener\('keydown'[\s\S]*?^  }\);$/m)[0];
+    vm.runInNewContext(listener, context);
+    handler({ key: "Escape" });
+    assert.deepEqual(closed, expected);
+  }
+});
+
+test("커피 카드는 5명까지 한 줄이고, 6명부터 PC는 두 줄·휴대폰은 한 줄에 4장이다", () => {
+  for (const [count, cols, mobile] of [[2, 2, 2], [5, 5, 5], [6, 3, 4], [7, 4, 4], [12, 6, 4]]) {
+    const props = {};
+    const element = { style: { setProperty: (name, value) => { props[name] = value; } } };
+    const context = {
+      coffeeCount: count,
+      document: { getElementById: () => element },
+      updateCoffeeStepper() {},
+    };
+    vm.runInNewContext(`${extractFunction("startCoffee")}\nstartCoffee();`, context);
+    assert.deepEqual(props, { "--cols": cols, "--cols-mobile": mobile }, String(count));
+  }
+});
+
+test("로또를 뽑으면 복사 버튼이 나오고 버튼 이름이 '다시 뽑기'가 된다", () => {
+  const elements = {};
+  const context = {
+    lastLottoText: "",
+    document: { getElementById: (id) => (elements[id] = elements[id] || { hidden: true }) },
+  };
+  vm.runInNewContext(`${extractFunction("generateLotto")}\ngenerateLotto();`, context);
+  assert.match(html, /id="lottoCopyBtn" hidden>번호 복사</);
+  assert.match(html, /id="lottoRerollBtn">번호 뽑기</);
+  assert.equal(elements.lottoCopyBtn.hidden, false);
+  assert.equal(elements.lottoRerollBtn.textContent, "다시 뽑기");
+  assert.equal(elements.lottoNumbers.innerHTML.match(/class="lotto-ball ball-/g).length, 6);
+  assert.match(context.lastLottoText, /^(\d+, ){5}\d+ \+ \d+$/);
 });
 
 function openBaseball(secret = "027") {
@@ -664,7 +753,7 @@ function openBaseball(secret = "027") {
     },
   };
   const functions = [
-    "judgeBaseball", "formatBaseballResult", "baseballInputError", "submitBaseball", "resetBaseball",
+    "judgeBaseball", "formatBaseballResult", "renderBaseballHistory", "baseballInputError", "submitBaseball", "resetBaseball",
   ].map(extractFunction).join("\n");
   vm.runInNewContext(functions, context);
   context.makeBaseballSecret = () => secret;
@@ -750,7 +839,7 @@ for (const [name, guesses] of [
     assert.equal(game.focused(), "baseballStatus");
     const status = game.el("baseballStatus").textContent;
     const history = game.el("baseballHistory").innerHTML;
-    assert.equal(history.match(/<li>/g).length, guesses.length);
+    assert.equal(history.match(/<b>/g).length, guesses.length);
     game.pressEnter();
     game.pressEnter();
     assert.equal(game.context.baseballDone, true);
@@ -758,6 +847,22 @@ for (const [name, guesses] of [
     assert.equal(game.el("baseballHistory").innerHTML, history);
   });
 }
+
+test("숫자야구 기록은 늘 9칸이고, 던진 칸에는 숫자와 S·B 또는 아웃을 쓴다", () => {
+  const game = openBaseball();
+  const cells = () => game.el("baseballHistory").innerHTML.match(/<li.*?<\/li>/g);
+  game.context.renderBaseballHistory();
+  assert.equal(cells().length, 9);
+  for (const guess of ["072", "345", "270", "027"]) game.pitch(guess);
+  assert.equal(cells().length, 9);
+  assert.deepEqual(cells().slice(0, 4), [
+    '<li class="is-used"><b>072</b><span>1S 2B</span></li>',
+    '<li class="is-used"><b>345</b><span>아웃</span></li>',
+    '<li class="is-used"><b>270</b><span>3B</span></li>',
+    '<li class="is-hit"><b>027</b><span>3S</span></li>',
+  ]);
+  assert.equal(cells()[4], '<li><span aria-hidden="true">5</span></li>');
+});
 
 test("숫자야구 결과 문구는 포커스를 받을 수 있고 Tab 순서에는 들지 않는다", () => {
   const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "index.html"), "utf8");
@@ -769,7 +874,7 @@ test("숫자야구 새 게임은 기록과 정답을 지우고 다시 던질 수
   game.pitch("027");
   game.context.resetBaseball();
   assert.equal(game.context.baseballSecret, "");
-  assert.equal(game.el("baseballHistory").innerHTML, "");
+  assert.doesNotMatch(game.el("baseballHistory").innerHTML, /<b>|is-used|is-hit/);
   assert.equal(game.el("baseballStatus").textContent, "9번 남았습니다");
   assert.equal(game.el("baseballInput").disabled, false);
   assert.equal(game.el("baseballSubmitBtn").disabled, false);
