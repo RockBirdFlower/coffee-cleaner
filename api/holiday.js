@@ -3,6 +3,27 @@
 const { getSeoulDateKey, secondsUntilSeoulMidnight } = require("./_seoul");
 const TIMEOUT_MS = 5000;
 
+// 날짜가 고정된 양력 공휴일. 음력인 설날, 추석, 부처님 오신 날은 넣지 않는다.
+const FIXED_DATES = {
+  "새해": "01-01", "3·1절": "03-01", "노동절": "05-01", "어린이날": "05-05", "현충일": "06-06",
+  "제헌절": "07-17", "광복절": "08-15", "개천절": "10-03", "한글날": "10-09", "크리스마스": "12-25",
+};
+
+// Nager.Date는 대체공휴일이 생긴 공휴일을 대체된 날짜로만 준다. 그 날짜에는 대체공휴일이라고 붙이고 원래 날짜를 되살린다.
+function withOriginalDates(holidays) {
+  const originals = [];
+  const listed = holidays.map((holiday) => {
+    const monthDay = FIXED_DATES[holiday.localName];
+    const original = `${holiday.date.slice(0, 4)}-${monthDay}`;
+    if (!monthDay || holiday.date <= original) return holiday;
+    if (!holidays.some((other) => other.date === original && other.localName === holiday.localName)) {
+      originals.push({ date: original, localName: holiday.localName });
+    }
+    return { ...holiday, localName: `${holiday.localName} 대체공휴일` };
+  });
+  return listed.concat(originals);
+}
+
 async function fetchHolidays(year) {
   const response = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${year}/KR`, {
     cache: "no-store",
@@ -11,7 +32,7 @@ async function fetchHolidays(year) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const holidays = await response.json();
   if (!Array.isArray(holidays)) throw new Error("unexpected response");
-  return holidays;
+  return withOriginalDates(holidays);
 }
 
 module.exports = async function handler(req, res) {
@@ -44,7 +65,9 @@ module.exports = async function handler(req, res) {
     // 다음 해 목록을 못 받아 다음 공휴일을 모르는 답은 캐시하지 않는다. 다음 요청에서 다시 받는다.
     const complete = next || nextYearHolidays;
     res.setHeader("Cache-Control", sameDay && complete && maxAge > 0 ? `public, max-age=0, s-maxage=${maxAge}` : "no-store");
-    res.status(200).json({ ok: true, date, holiday: today ? today.localName : null, next });
+    const body = { ok: true, date, holiday: today ? today.localName : null, next };
+    if (!complete) body.nextUnknown = true;
+    res.status(200).json(body);
   } catch (error) {
     res.setHeader("Cache-Control", "no-store");
     res.status(502).json({ ok: false, message: "공휴일 정보를 가져오지 못했습니다." });

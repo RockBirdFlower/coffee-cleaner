@@ -174,7 +174,7 @@ test("기기 시계가 뒤로 가면 배지 없이 기준을 다시 잡는다", 
 });
 
 // 2026-06-16에 연 화면이 /api/holiday 응답을 차례로 받을 때, 다시 시도 타이머를 바로 실행하며 결과를 모은다.
-// 응답은 [날짜, 공휴일 이름]이고, Error는 요청 실패, 숫자는 그 상태 코드의 실패다.
+// 응답은 [날짜, 공휴일 이름, 다음 공휴일을 모르는지]이고, Error는 요청 실패, 숫자는 그 상태 코드의 실패다.
 async function holidayRun(responses) {
   const notice = { hidden: true, textContent: "" };
   const nexts = [];
@@ -194,7 +194,7 @@ async function holidayRun(responses) {
       const next = responses[requests++];
       if (next instanceof Error) throw next;
       if (typeof next === "number") return { ok: false, status: next };
-      return { ok: true, json: async () => ({ ok: true, date: next[0], holiday: next[1] }) };
+      return { ok: true, json: async () => ({ ok: true, date: next[0], holiday: next[1], nextUnknown: next[2] }) };
     },
   };
   vm.runInNewContext(extractFunction("loadHoliday"), context);
@@ -229,6 +229,22 @@ test("오늘이 공휴일이 아니거나 서버가 더 뒤 날짜면 다시 묻
     const run = await holidayRun([response]);
     assert.deepEqual(run, { requests: 1, delays: [], pending: false, text: null });
   }
+});
+
+test("내년 목록을 못 받아 다음 공휴일을 모르면 간격을 늘려 다시 묻고, 모두 받으면 그친다", async () => {
+  const unknown = ["2026-06-16", null, true];
+  const run = await holidayRun([unknown, 502, unknown, ["2026-06-16", null]]);
+
+  assert.deepEqual(run, { requests: 4, delays: [5000, 10000, 20000], pending: false, text: null });
+});
+
+test("오늘이 공휴일이면 다음 공휴일을 몰라 다시 묻기 전에 안내부터 띄운다", async () => {
+  const run = await holidayRun([["2026-06-16", "임시공휴일", true]]);
+
+  assert.equal(run.requests, 1);
+  assert.deepEqual(run.delays, [5000]);
+  assert.equal(run.pending, true);
+  assert.match(run.text, /임시공휴일/);
 });
 
 // app.js 전체를 가짜 화면과 가짜 시계에서 돌린다. 메뉴와 연결 확인 요청만 net.ok에 따라 성공하고 나머지는 늘 실패한다.

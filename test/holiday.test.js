@@ -145,5 +145,52 @@ test("다음 해 목록을 못 받아 다음 공휴일을 모르면 next 없이 
   const res = await requestInDecember({ 2026: [christmas], 2027: new Error("timeout") }, "2026-12-25T01:00:00Z");
   assert.equal(res.statusCode, 200);
   assert.equal(res.getHeader("cache-control"), "no-store");
-  assert.deepEqual(res.body, { ok: true, date: "2026-12-25", holiday: "크리스마스", next: null });
+  assert.deepEqual(res.body, { ok: true, date: "2026-12-25", holiday: "크리스마스", next: null, nextUnknown: true });
+});
+
+test("올해 남은 공휴일이 없는데 다음 해 목록이 503이면 다음 공휴일을 모른다고 알린다", async () => {
+  await withMockedNow("2026-12-28T01:00:00Z", () => withMockedFetch(async (url) => (
+    url.includes("/2027/") ? createJsonResponse({}, { ok: false, status: 503 }) : createJsonResponse([christmas])
+  ), async () => {
+    const res = createMockRes();
+    await handler({ method: "GET" }, res);
+    assert.deepEqual(res.body, { ok: true, date: "2026-12-28", holiday: null, next: null, nextUnknown: true });
+  }));
+});
+
+// Nager.Date는 대체공휴일이 생긴 공휴일을 대체된 날짜로만 준다.
+for (const [today, listed, name, holiday, next] of [
+  ["2027-12-20", "2027-12-27", "크리스마스", null, { date: "2027-12-25", name: "크리스마스" }],
+  ["2027-12-25", "2027-12-27", "크리스마스", "크리스마스", { date: "2027-12-27", name: "크리스마스 대체공휴일" }],
+  ["2027-12-27", "2027-12-27", "크리스마스", "크리스마스 대체공휴일", { date: "2028-01-01", name: "새해" }],
+  ["2027-07-12", "2027-07-19", "제헌절", null, { date: "2027-07-17", name: "제헌절" }],
+  ["2026-02-27", "2026-03-02", "3·1절", null, { date: "2026-03-01", name: "3·1절" }],
+  ["2027-04-30", "2027-05-03", "노동절", null, { date: "2027-05-01", name: "노동절" }],
+  ["2029-05-04", "2029-05-07", "어린이날", null, { date: "2029-05-05", name: "어린이날" }],
+  ["2027-08-14", "2027-08-16", "광복절", null, { date: "2027-08-15", name: "광복절" }],
+  ["2027-10-02", "2027-10-04", "개천절", null, { date: "2027-10-03", name: "개천절" }],
+  ["2027-10-08", "2027-10-11", "한글날", null, { date: "2027-10-09", name: "한글날" }],
+]) {
+  test(`${name}이 ${listed}로 대체되면 원래 날짜와 대체공휴일을 구분한다 (오늘 ${today})`, async () => {
+    const year = Number(today.slice(0, 4));
+    const res = await requestInDecember({
+      [year]: [{ date: listed, localName: name }],
+      [year + 1]: [{ date: `${year + 1}-01-01`, localName: "새해" }],
+    }, `${today}T01:00:00Z`);
+    assert.deepEqual(res.body, { ok: true, date: today, holiday, next });
+  });
+}
+
+test("음력 공휴일과 원래 날짜로 온 공휴일은 그대로 둔다", async () => {
+  for (const [today, holiday] of [
+    ["2027-02-09", "설날"], ["2027-09-16", "추석"], ["2025-05-06", "부처님 오신 날"], ["2025-05-05", "어린이날"],
+  ]) {
+    const year = Number(today.slice(0, 4));
+    const res = await requestInDecember({
+      [year]: [{ date: today, localName: holiday }],
+      [year + 1]: [{ date: `${year + 1}-01-01`, localName: "새해" }],
+    }, `${today}T01:00:00Z`);
+    assert.equal(res.body.holiday, holiday);
+    assert.deepEqual(res.body.next, { date: `${year + 1}-01-01`, name: "새해" });
+  }
 });
